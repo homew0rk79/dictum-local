@@ -2,7 +2,7 @@
 
 ## Reporting a vulnerability
 
-Please report vulnerabilities privately through [GitHub Security Advisories](https://github.com/Vkandil/dictum/security/advisories/new) rather than a public issue. Include the affected Dictum version, your Windows version/build, the impact, and reproduction steps.
+Please report vulnerabilities privately through [GitHub Security Advisories](https://github.com/homew0rk79/dictum-local/security/advisories/new) rather than a public issue. Include the affected Dictum version, your Windows version/build, the impact, and reproduction steps.
 
 Security fixes target the latest stable release. Older releases may be asked to update before a report is investigated.
 
@@ -18,7 +18,7 @@ Security fixes target the latest stable release. Older releases may be asked to 
 
 Audio is never written to disk. `history.storeAudio` is rejected by settings validation, so it cannot be turned on by editing the config file either.
 
-See [PRIVACY.md](PRIVACY.md) for the complete description, including automatic GitHub update checks, model downloads and third-party privacy policies.
+See [PRIVACY.md](PRIVACY.md) for the complete description, including manual release downloads, model downloads and third-party privacy policies.
 
 ## Trust boundaries
 
@@ -37,6 +37,6 @@ See [PRIVACY.md](PRIVACY.md) for the complete description, including automatic G
 
 ## Known limitations
 
-- **Windows installers do not have an Authenticode publisher signature.** The release workflow verifies the declared signing mode, requires Tauri updater signatures and publishes installer checksums. Windows can warn about or block unsigned files. Verify `SHA256SUMS.txt`; do not disable Defender to bypass a named malware verdict. See [docs/windows-defender.md](docs/windows-defender.md).
+- **Windows installers do not have an Authenticode publisher signature.** The release workflow produces SHA-256 checksums for the installer. Windows can warn about or block unsigned files. Verify `SHA256SUMS.txt`; do not disable Defender to bypass a named malware verdict. See [docs/windows-defender.md](docs/windows-defender.md).
 - **Your hosted transcription provider sees your audio.** Native models run on your computer; a server connection sends audio to that configured endpoint. Optional cloud AI formatting sends text separately. See [PRIVACY.md](PRIVACY.md).
 - **Local history is not encrypted at rest.** It is protected by your Windows user account, like other application data. Disable history, or shorten its retention, if that is not sufficient for your threat model.

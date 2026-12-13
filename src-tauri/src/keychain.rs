@@ -1,7 +1,7 @@
 use anyhow::{Context, Result};
 use keyring::Entry;
 
-const SERVICE: &str = "com.dictum.app";
+const SERVICE: &str = "io.github.homew0rk79.dictumlocal";
 
 pub fn set(provider: &str, secret: &str) -> Result<()> {
     anyhow::ensure!(!secret.trim().is_empty(), "API key cannot be empty");

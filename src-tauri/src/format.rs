@@ -185,7 +185,10 @@ pub(crate) fn live_cleanup_messages(raw: &str, dictionary: &[String]) -> serde_j
         .collect::<Vec<_>>()
         .join(", ");
     let words = word_tokens(raw);
-    let degree_guidance = if !words.iter().any(|(_, _, word)| matches!(word.as_str(), "también" | "tambien")) {
+    let degree_guidance = if !words
+        .iter()
+        .any(|(_, _, word)| matches!(word.as_str(), "también" | "tambien"))
+    {
         ""
     } else if words.iter().any(|(_, _, word)| word == "ejecuta") {
         "Si se evalúa la calidad, separa «tan bien» y escribe «qué» con tilde. \
@@ -241,7 +244,22 @@ fn protected_fragments(text: &str) -> impl Iterator<Item = &str> {
         .filter(|word| {
             word.chars().any(|ch| {
                 ch.is_numeric()
-                    || matches!(ch, '@' | '_' | '/' | '\\' | '#' | '$' | '=' | '+' | '|' | '&' | '`' | '*' | '.' | '-')
+                    || matches!(
+                        ch,
+                        '@' | '_'
+                            | '/'
+                            | '\\'
+                            | '#'
+                            | '$'
+                            | '='
+                            | '+'
+                            | '|'
+                            | '&'
+                            | '`'
+                            | '*'
+                            | '.'
+                            | '-'
+                    )
             }) || (word.len() >= 2 && word.chars().all(|ch| ch.is_ascii_uppercase()))
         })
 }
@@ -264,7 +282,10 @@ fn plausible_word_correction(original: &str, corrected: &str) -> bool {
                 | "without"
         )
     };
-    if !original.bytes().chain(corrected.bytes()).all(|ch| ch.is_ascii_lowercase())
+    if !original
+        .bytes()
+        .chain(corrected.bytes())
+        .all(|ch| ch.is_ascii_lowercase())
         || original.as_bytes().first() != corrected.as_bytes().first()
         || negates(original)
         || negates(corrected)
@@ -335,7 +356,10 @@ pub(crate) fn validate_live_cleanup(
     let mut source = raw_words
         .into_iter()
         .map(|(start, end, word)| {
-            let editable = raw[start..end].chars().next().is_some_and(char::is_lowercase);
+            let editable = raw[start..end]
+                .chars()
+                .next()
+                .is_some_and(char::is_lowercase);
             (ignore_spanish_accents(&word), editable)
         })
         .peekable();
@@ -369,7 +393,10 @@ pub(crate) fn validate_live_cleanup(
                 .is_some_and(|((original, _), (next, _))| {
                     original != &word
                         && (original == next
-                            || (git_context && word == "el" && original == "circull" && next == "pull"))
+                            || (git_context
+                                && word == "el"
+                                && original == "circull"
+                                && next == "pull"))
                 })
         {
             if inserted_article {
@@ -411,13 +438,15 @@ pub(crate) fn validate_live_cleanup(
             continue;
         }
         // Speech recognition can join "merge a" into "merchand" in a Git instruction.
-        let split_alias = original == "merch"
-            && source.peek().is_some_and(|(next, _)| next == "and");
+        let split_alias =
+            original == "merch" && source.peek().is_some_and(|(next, _)| next == "and");
         if git_context
             && preceded_by_hacer
             && (original == "merchand" || split_alias)
             && word == "merge"
-            && cleaned.peek().is_some_and(|(next, _)| matches!(next.as_str(), "a" | "al"))
+            && cleaned
+                .peek()
+                .is_some_and(|(next, _)| matches!(next.as_str(), "a" | "al"))
         {
             if split_alias {
                 source.next();
@@ -582,9 +611,16 @@ mod tests {
                 "¿Ya revisaste el pull request",
                 "¿Ya revisaste el pull request?",
             ),
-            ("Ejecuta git --stat", "Ejecuta git --stat", "Ejecuta git --stat"),
+            (
+                "Ejecuta git --stat",
+                "Ejecuta git --stat",
+                "Ejecuta git --stat",
+            ),
         ] {
-            assert_eq!(validate_live_cleanup(raw, output, &[]).as_deref(), Some(expected));
+            assert_eq!(
+                validate_live_cleanup(raw, output, &[]).as_deref(),
+                Some(expected)
+            );
         }
     }
 
@@ -592,7 +628,10 @@ mod tests {
     fn live_cleanup_restores_the_git_terms_and_preserves_the_destination() {
         let raw = "Quiero que revise circull request para poder hacer el Merchant Main.";
         let corrected = "Quiero que revise el pull request para poder hacer el merge main.";
-        assert_eq!(validate_live_cleanup(raw, corrected, &[]).as_deref(), Some(corrected));
+        assert_eq!(
+            validate_live_cleanup(raw, corrected, &[]).as_deref(),
+            Some(corrected)
+        );
         assert!(validate_live_cleanup(
             raw,
             "Quiero que revise el pull request para poder hacer el merge.",
@@ -610,7 +649,10 @@ mod tests {
             Some(corrected)
         );
         for (additive, changed) in [
-            ("El micrófono también suena.", "El micrófono tan bien suena."),
+            (
+                "El micrófono también suena.",
+                "El micrófono tan bien suena.",
+            ),
             ("Para que también se oiga.", "Para qué tan bien se oiga."),
         ] {
             assert!(validate_live_cleanup(additive, changed, &[]).is_none());

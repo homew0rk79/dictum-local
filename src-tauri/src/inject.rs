@@ -62,7 +62,11 @@ fn select_left(length: usize) -> Result<()> {
     let key = |code, flags| INPUT {
         r#type: INPUT_KEYBOARD,
         Anonymous: INPUT_0 {
-            ki: KEYBDINPUT { wVk: code, dwFlags: flags, ..Default::default() },
+            ki: KEYBDINPUT {
+                wVk: code,
+                dwFlags: flags,
+                ..Default::default()
+            },
         },
     };
     let release_shift = key(VK_SHIFT, KEYEVENTF_KEYUP);
@@ -197,7 +201,9 @@ pub(crate) fn replace_verified_draft(
     if unsafe { editor.CurrentIsPassword() }?.as_bool() {
         return reject("protected editor");
     }
-    let Ok(pattern) = (unsafe { editor.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId) }) else {
+    let Ok(pattern) =
+        (unsafe { editor.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId) })
+    else {
         return reject("editor does not expose a text range");
     };
     let start = TextPatternRangeEndpoint_Start;
@@ -217,12 +223,15 @@ pub(crate) fn replace_verified_draft(
         }
     }
     let mut caret_active = BOOL::default();
-    let caret = unsafe { editor.GetCurrentPatternAs::<IUIAutomationTextPattern2>(UIA_TextPattern2Id) }
-        .and_then(|pattern| unsafe { pattern.GetCaretRange(&mut caret_active) })
-        .ok()
-        .filter(|_| caret_active.as_bool())
-        .or(selection_caret);
-    let Some(caret) = caret else { return reject("editor does not expose the cursor") };
+    let caret =
+        unsafe { editor.GetCurrentPatternAs::<IUIAutomationTextPattern2>(UIA_TextPattern2Id) }
+            .and_then(|pattern| unsafe { pattern.GetCaretRange(&mut caret_active) })
+            .ok()
+            .filter(|_| caret_active.as_bool())
+            .or(selection_caret);
+    let Some(caret) = caret else {
+        return reject("editor does not expose the cursor");
+    };
     if unsafe { caret.CompareEndpoints(start, &caret, end) }? != 0 {
         return reject("editor reports an invalid cursor range");
     }
@@ -236,7 +245,12 @@ pub(crate) fn replace_verified_draft(
         let count = i32::try_from(expected.chars().count())?;
         let limit = i32::try_from(expected.encode_utf16().count())?.saturating_add(1);
         unsafe { draft.MoveEndpointByUnit(start, TextUnit_Character, -count) }?;
-        if unsafe { draft.GetText(limit) }?.as_wide().iter().copied().eq(expected.encode_utf16()) {
+        if unsafe { draft.GetText(limit) }?
+            .as_wide()
+            .iter()
+            .copied()
+            .eq(expected.encode_utf16())
+        {
             verified = Some((draft, expected, limit));
             break;
         }
@@ -244,7 +258,9 @@ pub(crate) fn replace_verified_draft(
             break;
         }
     }
-    let Some((draft, expected, limit)) = verified else { return reject("text before the cursor differs from the draft") };
+    let Some((draft, expected, limit)) = verified else {
+        return reject("text before the cursor differs from the draft");
+    };
     let focused = unsafe { automation.GetFocusedElement() }?;
     if !unsafe { automation.CompareElements(&editor, &focused) }?.as_bool() || !may_write() {
         return reject("focus changed before selecting the draft");
@@ -264,9 +280,8 @@ pub(crate) fn replace_verified_draft(
                 return Ok(false);
             }
             if let Some(selected) = read_selection().ok().flatten() {
-                let exact = unsafe { selected.GetText(limit) }.is_ok_and(|value| {
-                    value.as_wide().iter().copied().eq(expected.encode_utf16())
-                });
+                let exact = unsafe { selected.GetText(limit) }
+                    .is_ok_and(|value| value.as_wide().iter().copied().eq(expected.encode_utf16()));
                 if exact {
                     let focused = unsafe { automation.GetFocusedElement() }?;
                     if unsafe { automation.CompareElements(&editor, &focused) }?.as_bool()

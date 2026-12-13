@@ -488,7 +488,9 @@ pub fn start(app: &AppHandle, state: &AppState, command_mode: bool) -> Result<()
         && settings.realtime.provider == "offline"
         && settings.live_cleanup.enabled
         && settings.live_cleanup.paste_at_end;
-    state.paste_polished_at_end.store(paste_polished, Ordering::SeqCst);
+    state
+        .paste_polished_at_end
+        .store(paste_polished, Ordering::SeqCst);
     let live_typing = !command_mode
         && settings.hotkey.mode != "hold"
         && (!paste_polished || settings.live_cleanup.inline_draft);
@@ -594,7 +596,13 @@ pub async fn stop_pipeline(app: AppHandle) -> Result<()> {
         Ok(text) => {
             let ready_to_copy = matches!(
                 state.live_cleanup.lock().unwrap().preview.as_ref(),
-                Some(Preview::Unpasted { .. } | Preview::Original { inserted: false, .. })
+                Some(
+                    Preview::Unpasted { .. }
+                        | Preview::Original {
+                            inserted: false,
+                            ..
+                        }
+                )
             );
             emit(
                 &app,
@@ -884,7 +892,10 @@ async fn process_capture(
             );
         }
         let preview = if !polished {
-            Preview::Original { text: text.clone(), inserted }
+            Preview::Original {
+                text: text.clone(),
+                inserted,
+            }
         } else if inserted {
             Preview::Ready { text: text.clone() }
         } else {
@@ -1075,7 +1086,10 @@ fn append_realtime_text(state: &AppState, transcript: &str) {
 
     let mut live = state.realtime_live.lock().unwrap();
     let previous = live.as_deref().unwrap_or_default();
-    if let Some(suffix) = transcript.strip_prefix(previous).filter(|suffix| !suffix.is_empty()) {
+    if let Some(suffix) = transcript
+        .strip_prefix(previous)
+        .filter(|suffix| !suffix.is_empty())
+    {
         *live = Some(transcript.to_owned());
         drop(live);
         let _ = inject::type_only(suffix);
@@ -1498,12 +1512,16 @@ fn set_overlay_visible(
     anchor: Option<windows::Win32::Foundation::RECT>,
 ) {
     use windows::Win32::Foundation::{HWND, POINT, RECT};
-    use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST};
-    use windows::Win32::UI::WindowsAndMessaging::{
-        GetWindowRect, SetWindowPos, HWND_TOPMOST, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-        SWP_NOZORDER, SWP_SHOWWINDOW,
+    use windows::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST,
     };
-    let Some(window) = app.get_webview_window("overlay") else { return };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetWindowRect, SetWindowPos, HWND_TOPMOST, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE,
+        SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW,
+    };
+    let Some(window) = app.get_webview_window("overlay") else {
+        return;
+    };
     if visible {
         let _ = window.set_ignore_cursor_events(true);
     }
@@ -1511,10 +1529,17 @@ fn set_overlay_visible(
     // Tauri hands back an HWND from its own version of the windows crate; rebuilding ours from
     // the raw handle avoids having to keep the two versions in lockstep.
     let hwnd = HWND(handle.0 as _);
-    let visibility = if visible { SWP_SHOWWINDOW } else { SWP_HIDEWINDOW | SWP_NOZORDER };
+    let visibility = if visible {
+        SWP_SHOWWINDOW
+    } else {
+        SWP_HIDEWINDOW | SWP_NOZORDER
+    };
     let mut flags = SWP_NOSIZE | SWP_NOACTIVATE | visibility;
     let position = anchor.and_then(|anchor| {
-        let point = POINT { x: anchor.left + (anchor.right - anchor.left) / 2, y: anchor.top };
+        let point = POINT {
+            x: anchor.left + (anchor.right - anchor.left) / 2,
+            y: anchor.top,
+        };
         let monitor = unsafe { MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST) };
         let mut info = MONITORINFO {
             cbSize: std::mem::size_of::<MONITORINFO>() as u32,
@@ -1526,7 +1551,12 @@ fn set_overlay_visible(
         {
             return None;
         }
-        Some(overlay_position(anchor, rect.right - rect.left, rect.bottom - rect.top, info.rcWork))
+        Some(overlay_position(
+            anchor,
+            rect.right - rect.left,
+            rect.bottom - rect.top,
+            info.rcWork,
+        ))
     });
     let (x, y) = position.unwrap_or_else(|| {
         flags |= SWP_NOMOVE;
@@ -1547,7 +1577,11 @@ fn overlay_position(
     let top = work.top + GAP;
     let bottom = (work.bottom - height - GAP).max(top);
     let below = anchor.bottom + GAP;
-    let y = if below <= bottom { below } else { anchor.top - height - GAP };
+    let y = if below <= bottom {
+        below
+    } else {
+        anchor.top - height - GAP
+    };
     let x = anchor.left + (anchor.right - anchor.left) / 2 - width / 2;
     (x.clamp(left, right), y.clamp(top, bottom))
 }
@@ -1694,11 +1728,32 @@ mod tests {
     fn indicator_stays_near_the_anchor_inside_the_monitor_work_area() {
         use windows::Win32::Foundation::RECT;
 
-        let work = RECT { left: -1920, top: 0, right: 0, bottom: 1040 };
-        let upper_caret = RECT { left: -900, top: 200, right: -898, bottom: 220 };
-        let bottom_caret = RECT { left: -24, top: 990, right: -22, bottom: 1010 };
-        assert_eq!(super::overlay_position(upper_caret, 430, 110, work), (-1114, 228));
-        assert_eq!(super::overlay_position(bottom_caret, 430, 110, work), (-438, 872));
+        let work = RECT {
+            left: -1920,
+            top: 0,
+            right: 0,
+            bottom: 1040,
+        };
+        let upper_caret = RECT {
+            left: -900,
+            top: 200,
+            right: -898,
+            bottom: 220,
+        };
+        let bottom_caret = RECT {
+            left: -24,
+            top: 990,
+            right: -22,
+            bottom: 1010,
+        };
+        assert_eq!(
+            super::overlay_position(upper_caret, 430, 110, work),
+            (-1114, 228)
+        );
+        assert_eq!(
+            super::overlay_position(bottom_caret, 430, 110, work),
+            (-438, 872)
+        );
     }
 
     use super::*;

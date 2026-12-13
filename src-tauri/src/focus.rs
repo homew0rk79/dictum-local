@@ -32,14 +32,25 @@ impl FocusedApp {
         {
             return None;
         }
-        let mut origin = POINT { x: info.rcCaret.left, y: info.rcCaret.top };
-        let mut end = POINT { x: info.rcCaret.right, y: info.rcCaret.bottom };
+        let mut origin = POINT {
+            x: info.rcCaret.left,
+            y: info.rcCaret.top,
+        };
+        let mut end = POINT {
+            x: info.rcCaret.right,
+            y: info.rcCaret.bottom,
+        };
         if !unsafe { ClientToScreen(info.hwndCaret, &mut origin) }.as_bool()
             || !unsafe { ClientToScreen(info.hwndCaret, &mut end) }.as_bool()
         {
             return None;
         }
-        Some(RECT { left: origin.x, top: origin.y, right: end.x, bottom: end.y })
+        Some(RECT {
+            left: origin.x,
+            top: origin.y,
+            right: end.x,
+            bottom: end.y,
+        })
     }
 
     pub(crate) fn focused_edit_bounds(&self) -> Option<RECT> {
@@ -54,7 +65,9 @@ impl FocusedApp {
         if !self.still_focused() {
             return None;
         }
-        unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.ok().ok()?;
+        unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }
+            .ok()
+            .ok()?;
         let bounds = (|| {
             let automation: IUIAutomation2 =
                 unsafe { CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER) }.ok()?;
@@ -86,12 +99,23 @@ impl FocusedApp {
         let anchor = match (cursor, window) {
             (Some(point), Some(rect))
                 if (rect.left..rect.right).contains(&point.x)
-                    && (rect.top..rect.bottom).contains(&point.y) => point,
-            (_, Some(rect)) => POINT { x: rect.left + (rect.right - rect.left) / 2, y: rect.bottom },
+                    && (rect.top..rect.bottom).contains(&point.y) =>
+            {
+                point
+            }
+            (_, Some(rect)) => POINT {
+                x: rect.left + (rect.right - rect.left) / 2,
+                y: rect.bottom,
+            },
             (Some(point), None) => point,
             (None, None) => return None,
         };
-        Some(RECT { left: anchor.x, top: anchor.y, right: anchor.x, bottom: anchor.y })
+        Some(RECT {
+            left: anchor.x,
+            top: anchor.y,
+            right: anchor.x,
+            bottom: anchor.y,
+        })
     }
 }
 

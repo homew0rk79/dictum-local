@@ -24,8 +24,6 @@ use tauri::{
 };
 use tauri_plugin_global_shortcut::Builder as ShortcutBuilder;
 use tauri_plugin_global_shortcut::GlobalShortcutExt;
-#[cfg(not(debug_assertions))]
-use tauri_plugin_updater::UpdaterExt;
 
 use commands::AppState;
 use store::Store;
@@ -56,13 +54,14 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(ShortcutBuilder::new().with_handler(hotkey::handle).build())
         .setup(move |app| {
             let _ = setup_tray(app);
             let _ = hotkey::register(app.handle(), &settings);
-            if settings.realtime.enabled && settings.realtime.provider == "offline"
-                && settings.live_cleanup.enabled && settings.live_cleanup.paste_at_end
+            if settings.realtime.enabled
+                && settings.realtime.provider == "offline"
+                && settings.live_cleanup.enabled
+                && settings.live_cleanup.paste_at_end
             {
                 let root = app.state::<AppState>().store.model_dir();
                 let model = settings.realtime.model.clone();
@@ -81,21 +80,6 @@ pub fn run() {
                 let _ = autostart::enable();
             } else if autostart::is_enabled() {
                 let _ = autostart::disable();
-            }
-            #[cfg(not(debug_assertions))]
-            {
-                let update_app = app.handle().clone();
-                tauri::async_runtime::spawn(async move {
-                    let Ok(updater) = update_app.updater() else {
-                        return;
-                    };
-                    let Ok(Some(update)) = updater.check().await else {
-                        return;
-                    };
-                    if update.download_and_install(|_, _| {}, || {}).await.is_ok() {
-                        update_app.restart();
-                    }
-                });
             }
             if std::env::args().any(|arg| arg == "--hidden") {
                 if let Some(window) = app.get_webview_window("main") {
@@ -149,14 +133,14 @@ pub fn run() {
 }
 
 fn setup_tray(app: &mut tauri::App) -> Result<()> {
-    let show = MenuItem::with_id(app, "show", "Open Dictum", true, None::<&str>)?;
+    let show = MenuItem::with_id(app, "show", "Open Dictum Local", true, None::<&str>)?;
     let settings = MenuItem::with_id(app, "settings", "Settings", true, None::<&str>)?;
     let pause = MenuItem::with_id(app, "pause", "Pause dictation", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&show, &settings, &pause, &quit])?;
     let pause_item = pause.clone();
     let mut tray = TrayIconBuilder::with_id("dictum-tray")
-        .tooltip("Dictum — ready")
+        .tooltip("Dictum Local — ready")
         .menu(&menu)
         .on_menu_event(move |app, event| match event.id.as_ref() {
             "show" => {

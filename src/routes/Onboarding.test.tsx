@@ -15,6 +15,7 @@ const bridge = vi.hoisted(() => {
 });
 vi.mock("../lib/bridge", () => bridge);
 const initial = () => ({ ...structuredClone(defaultSettings), uiLanguage: "en" as const });
+const hosted = () => ({ ...initial(), provider: "openrouter", model: "mistralai/voxtral-mini-transcribe" });
 async function reachTest() {
   fireEvent.click(screen.getByRole("button", { name: /^continue/i }));
   await screen.findByRole("heading", { name: /your microphone/i });
@@ -32,7 +33,7 @@ describe("guided onboarding", () => {
     expect(bridge.validateApiKey).not.toHaveBeenCalled();
   });
   it("connects Mistral directly without an OpenRouter account", async () => {
-    render(<Onboarding initial={initial()} onComplete={vi.fn()} />);
+    render(<Onboarding initial={hosted()} onComplete={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: /explore other options/i }));
     fireEvent.click(screen.getByRole("button", { name: /^mistral/i }));
     fireEvent.change(screen.getByLabelText(/Mistral API key/i), { target: { value: "fixture-key" } });
@@ -48,7 +49,7 @@ describe("guided onboarding", () => {
   });
   it("does not mark setup ready until a real dictation succeeds", async () => {
     const complete = vi.fn();
-    render(<Onboarding initial={initial()} apiKeyHints={{ openrouter: "masked" }} onComplete={complete} />);
+    render(<Onboarding initial={hosted()} apiKeyHints={{ openrouter: "masked" }} onComplete={complete} />);
     await reachTest();
     expect(screen.getByRole("button", { name: /^start dictating/i })).toBeDisabled();
     act(() => bridge.emit({ phase: "result", text: "Unrelated event" }));
@@ -68,7 +69,7 @@ describe("guided onboarding", () => {
     expect(bridge.saveSettings).toHaveBeenCalledWith(expect.objectContaining({ onboardingComplete: true, setupVerified: false }));
   });
   it("captures a shortcut and keeps unrelated recording errors off its page", async () => {
-    render(<Onboarding initial={initial()} apiKeyHints={{ openrouter: "masked" }} onComplete={vi.fn()} />);
+    render(<Onboarding initial={hosted()} apiKeyHints={{ openrouter: "masked" }} onComplete={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: /^continue/i }));
     await screen.findByRole("heading", { name: /your microphone/i });
     const capture = screen.getByRole("button", { name: /record shortcut/i }); fireEvent.click(capture); fireEvent.keyDown(capture, { code: "KeyD", ctrlKey: true, shiftKey: true });
@@ -77,7 +78,7 @@ describe("guided onboarding", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
   it("separates provider quota failures from a working microphone", async () => {
-    render(<Onboarding initial={initial()} apiKeyHints={{ openrouter: "masked" }} onComplete={vi.fn()} />);
+    render(<Onboarding initial={hosted()} apiKeyHints={{ openrouter: "masked" }} onComplete={vi.fn()} />);
     await reachTest(); fireEvent.click(screen.getByRole("button", { name: /start test dictation/i }));
     await waitFor(() => expect(bridge.startRecording).toHaveBeenCalled());
     act(() => bridge.emit({ phase: "listening", level: 0.04 }));
@@ -92,7 +93,7 @@ describe("guided onboarding", () => {
     render(<Onboarding initial={initial()} onComplete={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: /on this computer/i }));
     const title = await screen.findByText("Whisper Small", { selector: "strong" });
-    fireEvent.click(within(title.closest("article")!).getByRole("button", { name: /selected/i }));
+    fireEvent.click(within(title.closest("article")!).getByRole("button", { name: "Use this model" }));
     await waitFor(() => expect(screen.getByRole("button", { name: /^continue/i })).toBeEnabled());
   });
   it("supports a French setup without mixing spoken and interface language", async () => {

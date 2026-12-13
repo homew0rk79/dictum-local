@@ -1,17 +1,13 @@
 //! Launch-at-login through the Windows `Run` key.
 //!
-//! This replaces `tauri-plugin-autostart`, which writes the executable path unquoted. Any user
-//! whose profile contains a space - `C:\Users\Kandil Victor\...` - then gets an entry Windows
-//! parses as the program `C:\Users\Kandil` with the rest as arguments. The app never starts,
-//! and Windows shows a "How do you want to open this file?" prompt at every login instead.
+//! The startup command quotes the executable path so it works from a directory with spaces.
 
 use anyhow::{Context, Result};
 use winreg::enums::{HKEY_CURRENT_USER, KEY_READ, KEY_WRITE};
 use winreg::RegKey;
 
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
-/// Same value name the previous plugin used, so enabling simply overwrites the broken entry.
-const VALUE_NAME: &str = "Dictum";
+const VALUE_NAME: &str = "Dictum Local";
 /// Started minimised to the tray at login rather than popping the window in the user's face.
 const HIDDEN_FLAG: &str = "--hidden";
 

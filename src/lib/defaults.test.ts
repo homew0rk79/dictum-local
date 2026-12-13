@@ -7,9 +7,10 @@ describe("privacy-preserving defaults", () => {
     expect(defaultSettings.zeroRetention).toBe(true);
   });
 
-  it("defaults to the transcription model, never the TTS model", () => {
-    expect(defaultSettings.model).toBe("mistralai/voxtral-mini-transcribe");
-    expect(defaultSettings.model).not.toContain("tts");
+  it("defaults to local transcription without a hosted formatter", () => {
+    expect(defaultSettings.provider).toBe("offline");
+    expect(defaultSettings.model).toBe("whisper-base");
+    expect(defaultSettings.formatting.enabled).toBe(false);
   });
 
   it("ships interchangeable providers", () => {

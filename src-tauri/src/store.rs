@@ -58,7 +58,7 @@ impl Default for LiveCleanupSettings {
             enabled: false,
             paste_at_end: false,
             inline_draft: false,
-            model: "qwen3:4b".into(),
+            model: "qwen3:4b-instruct-2507-q4_K_M".into(),
         }
     }
 }
@@ -108,11 +108,11 @@ impl Default for AppSettings {
             provider_models: Default::default(),
             provider_endpoints: Default::default(),
             onboarding_complete: false,
-            provider: "openrouter".into(),
-            model: "mistralai/voxtral-mini-transcribe".into(),
+            provider: "offline".into(),
+            model: "whisper-base".into(),
             local_endpoint: "http://localhost:8000/v1".into(),
             hotkey: HotkeySettings {
-                mode: "hold".into(),
+                mode: "toggle".into(),
                 combo: "CommandOrControl+Shift+Space".into(),
             },
             command_hotkey: "CommandOrControl+Shift+Period".into(),
@@ -121,7 +121,7 @@ impl Default for AppSettings {
             injection: "clipboard".into(),
             formatting: FormattingSettings {
                 provider: None,
-                enabled: true,
+                enabled: false,
                 model: "mistralai/ministral-8b".into(),
                 remove_fillers: true,
                 fix_grammar: true,
@@ -140,8 +140,8 @@ impl Default for AppSettings {
             allow_cloud_fallback: false,
             realtime: RealtimeSettings {
                 enabled: false,
-                provider: "mistral".into(),
-                model: "voxtral-mini-transcribe-realtime-2602".into(),
+                provider: "offline".into(),
+                model: "nemotron-streaming".into(),
             },
             live_cleanup: LiveCleanupSettings::default(),
             sync: SyncSettings {
@@ -298,7 +298,7 @@ impl Store {
         if let Some(directory) = std::env::var_os("DICTUM_DATA_DIR").map(PathBuf::from) {
             return Self::from_directories(&directory, &directory);
         }
-        let dirs = ProjectDirs::from("com", "dictum", "Dictum")
+        let dirs = ProjectDirs::from("io.github", "homew0rk79", "Dictum Local")
             .context("could not resolve the application data directory")?;
         Self::from_directories(dirs.data_local_dir(), dirs.config_dir())
     }
@@ -889,7 +889,9 @@ mod tests {
             );
         }
         // Hold-to-talk stays valid whenever realtime is off.
-        assert!(store.save_settings(&AppSettings::default()).is_ok());
+        let mut batch = AppSettings::default();
+        batch.hotkey.mode = "hold".into();
+        assert!(store.save_settings(&batch).is_ok());
         fs::remove_dir_all(directory).unwrap();
     }
 
@@ -912,7 +914,9 @@ mod tests {
             "toggle"
         );
         // Hold-to-talk is left alone when realtime is off.
-        assert_eq!(normalize(AppSettings::default()).hotkey.mode, "hold");
+        let mut batch = AppSettings::default();
+        batch.hotkey.mode = "hold".into();
+        assert_eq!(normalize(batch).hotkey.mode, "hold");
     }
 
     #[test]

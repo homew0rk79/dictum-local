@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Dictum",
-  "version": "1.4.0",
-  "identifier": "com.dictum.desktop",
+  "productName": "Dictum Local",
+  "version": "1.0.0",
+  "identifier": "io.github.homew0rk79.dictumlocal",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Dictum",
+        "title": "Dictum Local",
         "width": 1120,
         "height": 760,
         "minWidth": 820,
@@ -25,7 +25,7 @@
       {
         "label": "overlay",
         "url": "index.html?window=overlay",
-        "title": "Dictum HUD",
+        "title": "Dictum Local HUD",
         "width": 430,
         "height": 110,
         "x": 500,
@@ -49,14 +49,13 @@
   "bundle": {
     "active": true,
     "targets": [
-      "nsis",
-      "msi"
+      "nsis"
     ],
     "createUpdaterArtifacts": false,
     "category": "Productivity",
-    "shortDescription": "Voice dictation everywhere",
-    "longDescription": "Open-source, local-first, system-wide voice dictation for Windows powered by interchangeable providers.",
-    "copyright": "Copyright \u00a9 2026 Dictum contributors",
+    "shortDescription": "Local voice dictation for Windows",
+    "longDescription": "Voice dictation with on-device transcription and optional local text polishing.",
+    "copyright": "Copyright © 2026 Dictum contributors",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -64,6 +63,7 @@
       "icons/icon.ico"
     ],
     "resources": {
+      "../LICENSE": "licenses/Dictum-LICENSE.txt",
       "native-runtime/onnxruntime.dll": "onnxruntime.dll",
       "native-runtime/onnxruntime_providers_shared.dll": "onnxruntime_providers_shared.dll",
       "native-runtime/sherpa-onnx-c-api.dll": "sherpa-onnx-c-api.dll",
@@ -74,14 +74,8 @@
       "../docs/licenses/whisper-rs-LICENSE.txt": "licenses/whisper-rs-LICENSE.txt",
       "../docs/licenses/whisper.cpp-LICENSE.txt": "licenses/whisper.cpp-LICENSE.txt",
       "../docs/licenses/README.md": "licenses/README.md"
-    }
-  },
-  "plugins": {
-    "updater": {
-      "endpoints": [
-        "https://github.com/Vkandil/dictum/releases/latest/download/latest.json"
-      ],
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IERDMUY0NzUwMTk3MUZEQzcKUldUSC9YRVpVRWNmM0NOSjZQTlUvc1pYRVNlYm5qV0dEYk9PQVdHaWJXRUVyTk9WL2hGMHJ6L3kK"
-    }
+    },
+    "publisher": "homew0rk79",
+    "licenseFile": "../LICENSE"
   }
 }

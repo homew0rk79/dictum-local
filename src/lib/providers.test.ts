@@ -4,13 +4,14 @@ import { chooseProvider, liveModels, onDevice } from "./providers";
 describe("provider selection", () => {
   it("remembers each provider's model without losing the previous choice", () => {
     const openai = browserBootstrap.providers.find(p => p.id === "openai")!, router = browserBootstrap.providers.find(p => p.id === "openrouter")!;
-    const previous = { ...defaultSettings, model: "openai/whisper-large-v3-turbo" };
+    const previous = { ...defaultSettings, provider: "openrouter", model: "openai/whisper-large-v3-turbo" };
     const switched = chooseProvider(previous, openai);
     expect(chooseProvider(switched, router).model).toBe(previous.model);
   });
   it("disables cloud clean-up when switching to on-device dictation", () => {
     const native = browserBootstrap.providers.find(p => p.id === "offline")!;
-    const next = chooseProvider(defaultSettings, native);
+    const hosted = { ...defaultSettings, provider: "openrouter", formatting: { ...defaultSettings.formatting, provider: "openrouter", enabled: true } };
+    const next = chooseProvider(hosted, native);
     expect(next.formatting.enabled).toBe(false); expect(next.formatting.provider).toBeNull();
   });
   it("distinguishes remote servers from actual on-device execution", () => {

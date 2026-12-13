@@ -74,30 +74,39 @@ pub(crate) async fn clean(model: &str, raw: &str, dictionary: &[String]) -> Resu
 pub(crate) async fn prepare(model: &str) {
     let _ = tokio::time::timeout(TIMEOUT, async {
         let (client, model) = checked_model(model).await?;
-        response_json(client.post(format!("{OLLAMA_LOOPBACK}/api/chat")).json(&json!({
-            "model": model,
-            "messages": [],
-            "stream": false,
-            "keep_alive": KEEP_ALIVE,
-            "options": {"num_ctx": 8192}
-        })))
+        response_json(
+            client
+                .post(format!("{OLLAMA_LOOPBACK}/api/chat"))
+                .json(&json!({
+                    "model": model,
+                    "messages": [],
+                    "stream": false,
+                    "keep_alive": KEEP_ALIVE,
+                    "options": {"num_ctx": 8192}
+                })),
+        )
         .await
     })
     .await;
 }
 
 async fn clean_inner(model: &str, raw: &str, dictionary: &[String]) -> Result<String> {
-    ensure!(!raw.is_empty() && raw.len() <= MAX_INPUT_BYTES, "unsupported dictation length");
+    ensure!(
+        !raw.is_empty() && raw.len() <= MAX_INPUT_BYTES,
+        "unsupported dictation length"
+    );
     let (client, model) = checked_model(model).await?;
     let response = response_json(
-        client.post(format!("{OLLAMA_LOOPBACK}/api/chat")).json(&json!({
-            "model": model,
-            "messages": live_cleanup_messages(raw, dictionary),
-            "stream": false,
-            "think": false,
-            "keep_alive": KEEP_ALIVE,
-            "options": {"temperature": 0, "num_ctx": 8192, "num_predict": 2048}
-        })),
+        client
+            .post(format!("{OLLAMA_LOOPBACK}/api/chat"))
+            .json(&json!({
+                "model": model,
+                "messages": live_cleanup_messages(raw, dictionary),
+                "stream": false,
+                "think": false,
+                "keep_alive": KEEP_ALIVE,
+                "options": {"temperature": 0, "num_ctx": 8192, "num_predict": 2048}
+            })),
     )
     .await?;
     ensure!(
@@ -110,7 +119,8 @@ async fn clean_inner(model: &str, raw: &str, dictionary: &[String]) -> Result<St
         .pointer("/message/content")
         .and_then(Value::as_str)
         .context("local cleanup returned no text")?;
-    validate_live_cleanup(raw, output, dictionary).context("local cleanup changed dictation content")
+    validate_live_cleanup(raw, output, dictionary)
+        .context("local cleanup changed dictation content")
 }
 
 async fn checked_model(model: &str) -> Result<(Client, String)> {
@@ -122,9 +132,15 @@ async fn checked_model(model: &str) -> Result<(Client, String)> {
         .build()?;
 
     let status = response_json(client.get(format!("{OLLAMA_LOOPBACK}/api/status"))).await?;
-    ensure!(cloud_is_disabled(&status), "Ollama must run in local-only mode");
+    ensure!(
+        cloud_is_disabled(&status),
+        "Ollama must run in local-only mode"
+    );
     let tags = response_json(client.get(format!("{OLLAMA_LOOPBACK}/api/tags"))).await?;
-    ensure!(is_installed_local_model(&tags, &model), "Ollama model is not installed locally");
+    ensure!(
+        is_installed_local_model(&tags, &model),
+        "Ollama model is not installed locally"
+    );
     let metadata = response_json(
         client
             .post(format!("{OLLAMA_LOOPBACK}/api/show"))
@@ -133,7 +149,9 @@ async fn checked_model(model: &str) -> Result<(Client, String)> {
     .await?;
     ensure!(
         has_no_remote_model(&metadata)
-            && metadata["model_info"].as_object().is_some_and(|info| !info.is_empty()),
+            && metadata["model_info"]
+                .as_object()
+                .is_some_and(|info| !info.is_empty()),
         "Ollama model is not local"
     );
 
@@ -141,16 +159,27 @@ async fn checked_model(model: &str) -> Result<(Client, String)> {
 }
 
 async fn response_json(request: RequestBuilder) -> Result<Value> {
-    let response = request.send().await.context("local Ollama not responding")?;
-    ensure!(response.status().is_success(), "local Ollama request failed");
-    response.json().await.context("invalid local Ollama response")
+    let response = request
+        .send()
+        .await
+        .context("local Ollama not responding")?;
+    ensure!(
+        response.status().is_success(),
+        "local Ollama request failed"
+    );
+    response
+        .json()
+        .await
+        .context("invalid local Ollama response")
 }
 
 fn local_model_name(model: &str) -> Option<String> {
     let model = model.trim();
     if model.is_empty()
         || model.len() > 128
-        || !model.chars().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, ':' | '/' | '_' | '-' | '.'))
+        || !model
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, ':' | '/' | '_' | '-' | '.'))
     {
         return None;
     }
@@ -207,7 +236,12 @@ mod tests {
         let current = state.ticket();
         assert!(previous.cancellation.is_cancelled());
         assert!(state.publish(&current, Preview::Pending));
-        assert!(!state.publish(&previous, Preview::Ready { text: "stale".into() }));
+        assert!(!state.publish(
+            &previous,
+            Preview::Ready {
+                text: "stale".into()
+            }
+        ));
         assert!(matches!(state.preview, Some(Preview::Pending)));
     }
 
