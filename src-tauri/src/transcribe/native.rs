@@ -1,5 +1,5 @@
 //! Managed, in-process local inference. No terminal, service, or audio files are needed.
-use super::{TranscribeError, TranscribeOpts, Transcript, TranscriptionProvider};
+use super::{prosody, TranscribeError, TranscribeOpts, Transcript, TranscriptionProvider};
 use crate::audio::AudioChunk;
 use anyhow::{bail, Context, Result};
 use async_trait::async_trait;
@@ -529,6 +529,7 @@ fn load_engine(root: &Path, m: &LocalModel) -> Result<Engine> {
     if m.engine == "whisper" {
         let mut params = WhisperContextParameters::default();
         params.use_gpu(cfg!(any(feature = "cuda", feature = "vulkan")));
+        params.flash_attn(env_flag("DICTUM_WHISPER_FLASH_ATTN"));
         return Ok(Engine::Whisper(
             WhisperContext::new_with_params(&file(root, m, "model")?, params)
                 .context("Could not load the model. Try a lighter model.")?,
@@ -568,6 +569,25 @@ fn load_engine(root: &Path, m: &LocalModel) -> Result<Engine> {
         )?,
     ))
 }
+fn env_flag(name: &str) -> bool {
+    std::env::var(name).is_ok_and(|v| matches!(v.trim(), "1" | "true" | "on"))
+}
+/// DICTUM_WHISPER_AUDIO_CTX: "auto" sizes the encoder window to the audio (50 frames per second
+/// plus a margin), a number fixes it; unset keeps Whisper's full 30 s window.
+fn whisper_audio_ctx(samples: usize) -> Option<i32> {
+    let value = std::env::var("DICTUM_WHISPER_AUDIO_CTX").ok()?;
+    let value = value.trim();
+    let ctx = if value == "auto" {
+        let margin = std::env::var("DICTUM_WHISPER_AUDIO_CTX_MARGIN")
+            .ok()
+            .and_then(|m| m.trim().parse::<usize>().ok())
+            .unwrap_or(64);
+        samples.div_ceil(320) + margin
+    } else {
+        value.parse::<usize>().ok()?
+    };
+    Some(ctx.clamp(64, 1500) as i32)
+}
 fn threads() -> i32 {
     if let Ok(value) = std::env::var("DICTUM_CPU_THREADS") {
         if let Ok(n) = value.parse::<i32>() {
@@ -595,6 +615,14 @@ fn infer(engine: &mut Engine, audio: &[u8], opts: &TranscribeOpts) -> Result<Tra
             let mut state = context.create_state()?;
             let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
             params.set_n_threads(threads());
+            // Whisper always encodes a 30 s window (1500 frames); a shorter one tracks the audio.
+            if let Some(ctx) = whisper_audio_ctx(samples.len()) {
+                params.set_audio_ctx(ctx);
+            }
+            // Temperature fallback re-decodes uncertain segments, multiplying the latency.
+            if env_flag("DICTUM_WHISPER_NO_FALLBACK") {
+                params.set_temperature_inc(0.0);
+            }
             params.set_language(opts.language.as_deref());
             params.set_translate(false);
             params.set_print_progress(false);
@@ -617,7 +645,15 @@ fn infer(engine: &mut Engine, audio: &[u8], opts: &TranscribeOpts) -> Result<Tra
                     (&token as *const CancellationToken).cast_mut().cast(),
                 );
             }
+            let started = std::time::Instant::now();
             state.full(params, &samples)?;
+            if std::env::var_os("DICTUM_LOCAL_TIMINGS").is_some() {
+                eprintln!(
+                    "[whisper] audio_ms={} infer_ms={}",
+                    samples.len() / 16,
+                    started.elapsed().as_millis()
+                );
+            }
             state
                 .as_iter()
                 .map(|s| s.to_str().map(str::to_owned))
@@ -632,12 +668,30 @@ fn infer(engine: &mut Engine, audio: &[u8], opts: &TranscribeOpts) -> Result<Tra
                 stream.set_option("language", language);
             }
             stream.accept_waveform(16000, &samples);
+            let started = std::time::Instant::now();
             recognizer.decode(&stream);
+            if std::env::var_os("DICTUM_LOCAL_TIMINGS").is_some() {
+                eprintln!(
+                    "[offline] audio_ms={} infer_ms={}",
+                    samples.len() / 16,
+                    started.elapsed().as_millis()
+                );
+            }
             stream
                 .get_result()
                 .context("No result from local model")?
                 .text
+                .trim()
+                .to_owned()
         }
+    };
+    // Intonation question marks for every batch engine. No token timestamps here: only the last
+    // sentence is judged, on the whole audio.
+    let text = if opts.intonation_questions && !text.is_empty() {
+        let tones = prosody::segment_tones(&samples, &text, &[], None, 0.0, true);
+        prosody::apply_tones(&text, &tones)
+    } else {
+        text
     };
     anyhow::ensure!(!opts.cancellation.is_cancelled(), "Dictation cancelled.");
     anyhow::ensure!(
@@ -713,6 +767,7 @@ pub async fn prepare(root: PathBuf, id: String) -> Result<()> {
             biasing: Vec::new(),
             zero_retention: true,
             cancellation: CancellationToken::new(),
+            intonation_questions: false,
         },
         reply: tx,
     })?;

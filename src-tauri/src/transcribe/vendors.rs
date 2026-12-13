@@ -482,6 +482,7 @@ mod tests {
             biasing: vec!["Dictum".into()],
             zero_retention: true,
             cancellation: tokio_util::sync::CancellationToken::new(),
+            intonation_questions: true,
         }
     }
     #[tokio::test]

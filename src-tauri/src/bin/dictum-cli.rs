@@ -22,9 +22,10 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Transcribe a WAV file and print only its text.
+    /// Transcribe WAV files and print only their text, one line per file (the model stays loaded).
     Transcribe {
-        file: PathBuf,
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
         #[arg(long)]
         provider: Option<String>,
         #[arg(long)]
@@ -93,21 +94,12 @@ async fn main() -> Result<()> {
         }
         Command::ConfigPath => println!("{}", store.path().display()),
         Command::Transcribe {
-            file,
+            files,
             provider,
             model,
             language,
             endpoint,
         } => {
-            let bytes = tokio::fs::read(&file)
-                .await
-                .with_context(|| format!("could not read {}", file.display()))?;
-            anyhow::ensure!(
-                bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WAVE"),
-                "v1 CLI accepts PCM WAV input"
-            );
-            let reader = hound::WavReader::new(std::io::Cursor::new(&bytes))?;
-            let duration_ms = reader.duration() as u64 * 1000 / reader.spec().sample_rate as u64;
             let settings = store.settings()?;
             let provider_id = provider.unwrap_or(settings.provider.clone());
             let mut manifest = store.provider(&provider_id)?.effective(&settings);
@@ -142,23 +134,46 @@ async fn main() -> Result<()> {
                 biasing: store.dictionary()?.into_iter().map(|d| d.term).collect(),
                 zero_retention: settings.zero_retention,
                 cancellation: tokio_util::sync::CancellationToken::new(),
+                intonation_questions: settings.realtime.intonation_questions,
             };
             let live_local = provider_id == "offline"
                 && dictum_lib::transcribe::native::model(&options.model).is_ok_and(|m| m.live);
-            let result = if live_local {
-                transcribe_local_live(&bytes, &options, &store.model_dir()).await?
-            } else {
-                service
-                    .transcribe(
-                        &AudioChunk {
-                            wav: bytes,
-                            duration_ms,
-                        },
-                        &options,
-                    )
-                    .await?
-            };
-            println!("{}", result.text);
+            let many = files.len() > 1;
+            for file in files {
+                let bytes = tokio::fs::read(&file)
+                    .await
+                    .with_context(|| format!("could not read {}", file.display()))?;
+                anyhow::ensure!(
+                    bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WAVE"),
+                    "v1 CLI accepts PCM WAV input"
+                );
+                let reader = hound::WavReader::new(std::io::Cursor::new(&bytes))?;
+                let duration_ms =
+                    reader.duration() as u64 * 1000 / reader.spec().sample_rate as u64;
+                let result = if live_local {
+                    transcribe_local_live(&bytes, &options, &store.model_dir()).await
+                } else {
+                    service
+                        .transcribe(
+                            &AudioChunk {
+                                wav: bytes,
+                                duration_ms,
+                            },
+                            &options,
+                        )
+                        .await
+                        .map_err(Into::into)
+                };
+                match result {
+                    Ok(result) => println!("{}", result.text),
+                    // With several files one failure must not hide the others: keep one line each.
+                    Err(error) if many => {
+                        println!();
+                        eprintln!("Error: {}: {error:#}", file.display());
+                    }
+                    Err(error) => return Err(error),
+                }
+            }
         }
     }
     Ok(())

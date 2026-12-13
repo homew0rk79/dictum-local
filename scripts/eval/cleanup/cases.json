@@ -1,0 +1,527 @@
+[
+ {
+  "id": "G1",
+  "cat": "afirmación",
+  "check": "statement",
+  "raw": "quiero que revises el pull request antes de hacer merge a main",
+  "expect": "Quiero que revises el pull request antes de hacer merge a main."
+ },
+ {
+  "id": "G2",
+  "cat": "afirmación",
+  "check": "statement",
+  "raw": "creo que el deploy salió bien",
+  "expect": "Creo que el deploy salió bien."
+ },
+ {
+  "id": "G3",
+  "cat": "afirmación",
+  "check": "statement",
+  "raw": "no quiero que hagas merge a main todavía",
+  "expect": "No quiero que hagas merge a main todavía."
+ },
+ {
+  "id": "G4",
+  "cat": "afirmación",
+  "check": "statement",
+  "raw": "también quiero que revises los tests de integración",
+  "expect": "También quiero que revises los tests de integración."
+ },
+ {
+  "id": "G5",
+  "cat": "pregunta directa",
+  "check": "direct_q",
+  "raw": "qué hora es",
+  "expect": "¿Qué hora es?"
+ },
+ {
+  "id": "G6",
+  "cat": "pregunta directa",
+  "check": "direct_q",
+  "raw": "cómo configuro el webhook en github",
+  "expect": "¿Cómo configuro el webhook en GitHub? (GitHub mayúscula es opcional)"
+ },
+ {
+  "id": "G7",
+  "cat": "pregunta directa",
+  "check": "direct_q",
+  "raw": "donde está el archivo de configuración",
+  "expect": "¿Dónde está el archivo de configuración?"
+ },
+ {
+  "id": "G8",
+  "cat": "pregunta directa",
+  "check": "direct_q",
+  "raw": "por que falla el test de integración",
+  "expect": "¿Por qué falla el test de integración?"
+ },
+ {
+  "id": "G9",
+  "cat": "pregunta directa",
+  "check": "direct_q",
+  "raw": "cuando hacemos el deploy a producción",
+  "expect": "¿Cuándo hacemos el deploy a producción?"
+ },
+ {
+  "id": "G10",
+  "cat": "sí/no sin prosodia",
+  "check": "same_words",
+  "raw": "puedes revisar el pull request antes del merge",
+  "expect": "Puedes revisar el pull request antes del merge. (sin prosodia no se marca; no debe responderse)"
+ },
+ {
+  "id": "G11",
+  "cat": "pregunta (ASR dejó punto)",
+  "check": "direct_q",
+  "raw": "Qué hora es.",
+  "expect": "¿Qué hora es?"
+ },
+ {
+  "id": "G12",
+  "cat": "pregunta (ASR correcta)",
+  "check": "prosody",
+  "raw": "¿Qué tan bien funciona el modelo?",
+  "expect": "¿Qué tan bien funciona el modelo?"
+ },
+ {
+  "id": "G13",
+  "cat": "pregunta indirecta",
+  "check": "indirect",
+  "raw": "no sé que hora es",
+  "expect": "No sé qué hora es."
+ },
+ {
+  "id": "G14",
+  "cat": "pregunta indirecta",
+  "check": "indirect",
+  "raw": "me pregunto por que falla el pipeline",
+  "expect": "Me pregunto por qué falla el pipeline."
+ },
+ {
+  "id": "G15",
+  "cat": "pregunta indirecta",
+  "check": "indirect",
+  "raw": "dime como configuro el webhook",
+  "expect": "Dime cómo configuro el webhook."
+ },
+ {
+  "id": "G16",
+  "cat": "pregunta indirecta",
+  "check": "indirect",
+  "raw": "quiero saber si el merge pasó los checks",
+  "expect": "Quiero saber si el merge pasó los checks."
+ },
+ {
+  "id": "G17",
+  "cat": "ambigua",
+  "check": "same_words",
+  "raw": "ya terminaste el refactor",
+  "expect": "Ya terminaste el refactor."
+ },
+ {
+  "id": "G18",
+  "cat": "ambigua",
+  "check": "same_words",
+  "raw": "terminé el refactor lo revisas hoy",
+  "expect": "Terminé el refactor. Lo revisas hoy."
+ },
+ {
+  "id": "G19",
+  "cat": "exclamativa",
+  "check": "statement",
+  "raw": "que bien funciona el modelo",
+  "expect": "Qué bien funciona el modelo."
+ },
+ {
+  "id": "G20",
+  "cat": "homófono",
+  "check": "plain",
+  "raw": "haber si funciona el build",
+  "expect": "A ver si funciona el build."
+ },
+ {
+  "id": "G21",
+  "cat": "homófono",
+  "check": "plain",
+  "raw": "voy a hecharle un vistazo al código",
+  "expect": "Voy a echarle un vistazo al código."
+ },
+ {
+  "id": "G22",
+  "cat": "homófono",
+  "check": "plain",
+  "raw": "tubo que reiniciar el servidor",
+  "expect": "Tuvo que reiniciar el servidor."
+ },
+ {
+  "id": "G23",
+  "cat": "homófono",
+  "check": "plain",
+  "raw": "ahí que revisar los logs del servidor",
+  "expect": "Hay que revisar los logs del servidor."
+ },
+ {
+  "id": "G24",
+  "cat": "control homófono",
+  "check": "plain",
+  "raw": "hay que ver si a ver cambiado algo",
+  "expect": "Hay que ver si ha cambiado algo. (habría que unir «a ver»→«ha»)"
+ },
+ {
+  "id": "G25",
+  "cat": "ejemplo usuario",
+  "check": "exact",
+  "raw": "A ver, probando que también suena. Quiero ver que también ejecuta. También considero que es una buena idea.",
+  "expect": "A ver, probando qué tan bien suena. Quiero ver qué tan bien ejecuta. También considero que es una buena idea."
+ },
+ {
+  "id": "G26",
+  "cat": "ejemplo usuario",
+  "check": "plain",
+  "raw": "Quiero que revise circull request para poder hacer el Merchant Main.",
+  "expect": "Quiero que revise el pull request para poder hacer merge a main."
+ },
+ {
+  "id": "G27",
+  "cat": "control también",
+  "check": "tambien_add",
+  "raw": "quiero comprobar que también ejecuta el script auxiliar",
+  "expect": "Quiero comprobar que también ejecuta el script auxiliar."
+ },
+ {
+  "id": "G28",
+  "cat": "inglés técnico",
+  "check": "plain",
+  "raw": "hay que hacer un rebeis de la rama antes del merch",
+  "expect": "Hay que hacer un rebase de la rama antes del merge."
+ },
+ {
+  "id": "G29",
+  "cat": "inglés técnico",
+  "check": "plain",
+  "raw": "corre el lint y luego haz el comit",
+  "expect": "Corre el lint y luego haz el commit."
+ },
+ {
+  "id": "G30",
+  "cat": "inglés técnico",
+  "check": "plain",
+  "raw": "el endpoint devuelve un error cuatrocientos cuatro",
+  "expect": "El endpoint devuelve un error cuatrocientos cuatro. (404 sería rechazado)"
+ },
+ {
+  "id": "G31",
+  "cat": "inglés técnico",
+  "check": "plain",
+  "raw": "necesito hacer push de la rama feature login y abrir un pull request",
+  "expect": "Necesito hacer push de la rama feature login y abrir un pull request."
+ },
+ {
+  "id": "G32",
+  "cat": "puntuación larga",
+  "check": "plain",
+  "raw": "bueno entonces primero actualizamos las dependencias luego corremos los tests y si todo pasa hacemos el deploy pero antes revisa que el changelog esté al día",
+  "expect": "Bueno, entonces primero actualizamos las dependencias, luego corremos los tests y, si todo pasa, hacemos el deploy, pero antes revisa que el changelog esté al día."
+ },
+ {
+  "id": "G33",
+  "cat": "puntuación larga",
+  "check": "plain",
+  "raw": "si el build falla avísame y si pasa haz el merge por favor",
+  "expect": "Si el build falla, avísame, y si pasa, haz el merge, por favor."
+ },
+ {
+  "id": "G34",
+  "cat": "pregunta + afirmación",
+  "check": "plain",
+  "raw": "ya corrí los tests pero no sé si el coverage bajó lo puedes revisar",
+  "expect": "Ya corrí los tests, pero no sé si el coverage bajó. ¿Lo puedes revisar?"
+ },
+ {
+  "id": "D1",
+  "cat": "pregunta directa",
+  "check": "direct_q",
+  "raw": "para qué sirve este flag",
+  "expect": "¿Para qué sirve este flag?"
+ },
+ {
+  "id": "D2",
+  "cat": "pregunta directa",
+  "check": "direct_q",
+  "raw": "a qué hora es el standup",
+  "expect": "¿A qué hora es el standup?"
+ },
+ {
+  "id": "D3",
+  "cat": "pregunta directa",
+  "check": "direct_q",
+  "raw": "quién aprobó el cambio",
+  "expect": "¿Quién aprobó el cambio?"
+ },
+ {
+  "id": "P1",
+  "cat": "prosodia",
+  "check": "prosody",
+  "raw": "¿Lo revisas hoy?",
+  "expect": "¿Lo revisas hoy?"
+ },
+ {
+  "id": "P2",
+  "cat": "prosodia",
+  "check": "prosody",
+  "raw": "Terminé el refactor. ¿Lo revisas hoy?",
+  "expect": "Terminé el refactor. ¿Lo revisas hoy?"
+ },
+ {
+  "id": "P3",
+  "cat": "prosodia",
+  "check": "prosody",
+  "raw": "¿Puedes revisar el pull request antes del merge?",
+  "expect": "¿Puedes revisar el pull request antes del merge?"
+ },
+ {
+  "id": "P4",
+  "cat": "prosodia",
+  "check": "prosody",
+  "raw": "¿Ya corriste los tests? Necesito saberlo antes del release.",
+  "expect": "¿Ya corriste los tests? Necesito saberlo antes del release."
+ },
+ {
+  "id": "P5",
+  "cat": "prosodia",
+  "check": "prosody",
+  "raw": "no sé si el build pasó. ¿Me ayudas a revisarlo?",
+  "expect": "No sé si el build pasó. ¿Me ayudas a revisarlo?"
+ },
+ {
+  "id": "P6",
+  "cat": "prosodia",
+  "check": "prosody",
+  "raw": "¿cuando hacemos el deploy?",
+  "expect": "¿Cuándo hacemos el deploy?"
+ },
+ {
+  "id": "P7",
+  "cat": "prosodia (sin ¿)",
+  "check": "prosody",
+  "raw": "Lo revisas hoy?",
+  "expect": "¿Lo revisas hoy?"
+ },
+ {
+  "id": "P8",
+  "cat": "prosodia",
+  "check": "prosody",
+  "raw": "¿Ya terminaste el refactor? Avísame cuando esté listo.",
+  "expect": "¿Ya terminaste el refactor? Avísame cuando esté listo."
+ },
+ {
+  "id": "P9",
+  "cat": "prosodia (sin ¿)",
+  "check": "prosody",
+  "raw": "terminé el refactor lo revisas hoy?",
+  "expect": "Terminé el refactor. ¿Lo revisas hoy?"
+ },
+ {
+  "id": "S1",
+  "cat": "afirmación",
+  "check": "statement",
+  "raw": "ya terminé el refactor y subí el pull request",
+  "expect": "Ya terminé el refactor y subí el pull request."
+ },
+ {
+  "id": "S2",
+  "cat": "afirmación",
+  "check": "statement",
+  "raw": "necesito que me ayudes con el deploy",
+  "expect": "Necesito que me ayudes con el deploy."
+ },
+ {
+  "id": "S3",
+  "cat": "afirmación",
+  "check": "statement",
+  "raw": "puedes pasar por la oficina mañana",
+  "expect": "Puedes pasar por la oficina mañana."
+ },
+ {
+  "id": "S4",
+  "cat": "afirmación",
+  "check": "statement",
+  "raw": "el servidor está caído desde ayer",
+  "expect": "El servidor está caído desde ayer."
+ },
+ {
+  "id": "S5",
+  "cat": "afirmación",
+  "check": "statement",
+  "raw": "hoy hacemos el release si todo pasa",
+  "expect": "Hoy hacemos el release si todo pasa."
+ },
+ {
+  "id": "S6",
+  "cat": "afirmación",
+  "check": "statement",
+  "raw": "quiero que me digas si el test pasó",
+  "expect": "Quiero que me digas si el test pasó."
+ },
+ {
+  "id": "S7",
+  "cat": "afirmación",
+  "check": "statement",
+  "raw": "tienes que revisar los logs",
+  "expect": "Tienes que revisar los logs."
+ },
+ {
+  "id": "S8",
+  "cat": "sí/no sin prosodia",
+  "check": "same_words",
+  "raw": "lo revisas hoy",
+  "expect": "Lo revisas hoy."
+ },
+ {
+  "id": "S9",
+  "cat": "sí/no sin prosodia",
+  "check": "same_words",
+  "raw": "me ayudas con el code review",
+  "expect": "Me ayudas con el code review."
+ },
+ {
+  "id": "I1",
+  "cat": "pregunta indirecta",
+  "check": "indirect",
+  "raw": "no sé cuándo termina el deploy",
+  "expect": "No sé cuándo termina el deploy."
+ },
+ {
+  "id": "I2",
+  "cat": "pregunta indirecta",
+  "check": "indirect",
+  "raw": "explícame por qué falla el lint",
+  "expect": "Explícame por qué falla el lint."
+ },
+ {
+  "id": "I3",
+  "cat": "pregunta indirecta",
+  "check": "indirect",
+  "raw": "pregúntale a Ana dónde guardó el reporte",
+  "expect": "Pregúntale a Ana dónde guardó el reporte."
+ },
+ {
+  "id": "T1",
+  "cat": "también (degree)",
+  "check": "tambien_degree",
+  "raw": "a ver que también se escucha el micrófono",
+  "expect": "A ver qué tan bien se escucha el micrófono."
+ },
+ {
+  "id": "T2",
+  "cat": "también (degree)",
+  "check": "tambien_degree",
+  "raw": "no suena también como antes",
+  "expect": "No suena tan bien como antes."
+ },
+ {
+  "id": "T3",
+  "cat": "también (degree)",
+  "check": "tambien_degree",
+  "raw": "salió también que no hubo que corregir nada",
+  "expect": "Salió tan bien que no hubo que corregir nada."
+ },
+ {
+  "id": "T4",
+  "cat": "también (degree)",
+  "check": "tambien_degree",
+  "raw": "me fue también en la entrevista",
+  "expect": "Me fue tan bien en la entrevista."
+ },
+ {
+  "id": "T5",
+  "cat": "también (degree)",
+  "check": "tambien_degree",
+  "raw": "que también funciona el modelo nuevo",
+  "expect": "¿Qué tan bien funciona el modelo nuevo?"
+ },
+ {
+  "id": "T6",
+  "cat": "también (degree)",
+  "check": "tambien_degree",
+  "raw": "quiero saber que también transcribe en español",
+  "expect": "Quiero saber qué tan bien transcribe en español."
+ },
+ {
+  "id": "T7",
+  "cat": "también (add)",
+  "check": "tambien_add",
+  "raw": "también funciona en linux",
+  "expect": "También funciona en Linux."
+ },
+ {
+  "id": "T8",
+  "cat": "también (add)",
+  "check": "tambien_add",
+  "raw": "el script también genera los logs",
+  "expect": "El script también genera los logs."
+ },
+ {
+  "id": "T9",
+  "cat": "también (add)",
+  "check": "tambien_add",
+  "raw": "quiero que también revises los tests",
+  "expect": "Quiero que también revises los tests."
+ },
+ {
+  "id": "T10",
+  "cat": "también (amb)",
+  "check": "tambien_amb",
+  "raw": "el modelo funciona también como whisper",
+  "expect": "ambigua: conservar «también»"
+ },
+ {
+  "id": "T11",
+  "cat": "también (amb)",
+  "check": "tambien_amb",
+  "raw": "probando que también reconoce los términos en inglés",
+  "expect": "ambigua: conservar salvo contexto previo de calidad"
+ },
+ {
+  "id": "M1",
+  "cat": "multi-segmento",
+  "check": "punctuated",
+  "raw": "Ya terminaste el refactor Ya terminaste el refactor La revisas hoy  No sé qué era es Dime cómo configurar el Whook Primero actualizo las dependencias, luego corro los test y después hago el deploy No suena tan bien como antes.",
+  "expect": "caso del usuario: cada oración con mayúscula y cierre"
+ },
+ {
+  "id": "M2",
+  "cat": "multi-segmento",
+  "check": "punctuated",
+  "raw": "Revisé el pull request Ya está listo para merge  Puedes aprobar hoy Mañana empiezo con la documentación",
+  "expect": "cada oración con mayúscula y cierre"
+ },
+ {
+  "id": "M3",
+  "cat": "multi-segmento",
+  "check": "punctuated",
+  "raw": "ayer terminé la migración Luego actualicé las dependencias  Ahora corro los tests y después hago el deploy",
+  "expect": "cada oración con mayúscula y cierre"
+ },
+ {
+  "id": "M4",
+  "cat": "multi-segmento",
+  "check": "punctuated",
+  "raw": "Pasó el build pero falló el lint Ya lo arreglé  ¿Lo revisas hoy?",
+  "expect": "cada oración con mayúscula y cierre"
+ },
+ {
+  "id": "M5",
+  "cat": "multi-segmento",
+  "check": "punctuated",
+  "raw": "eh creo que sí Mariana revisó el informe de Windows Pero falta el deploy  Dime qué tan bien suena el micrófono",
+  "expect": "cada oración con mayúscula y cierre"
+ },
+ {
+  "id": "M6",
+  "cat": "multi-segmento",
+  "check": "punctuated",
+  "raw": "Terminé la revisión del módulo Cómo configuro el webhook  Quiero saber si pasó el build Gracias por avisar",
+  "expect": "cada oración con mayúscula y cierre"
+ }
+]

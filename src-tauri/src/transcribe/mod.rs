@@ -2,6 +2,7 @@ pub mod aws;
 mod generic;
 mod live_vendors;
 pub mod native;
+pub mod prosody;
 pub mod realtime;
 mod vendors;
 
@@ -21,6 +22,8 @@ pub struct TranscribeOpts {
     pub biasing: Vec<String>,
     pub zero_retention: bool,
     pub cancellation: tokio_util::sync::CancellationToken,
+    /// Local streaming only: add question marks from the final pitch contour.
+    pub intonation_questions: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

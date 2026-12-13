@@ -58,13 +58,17 @@ pub fn run() {
         .setup(move |app| {
             let _ = setup_tray(app);
             let _ = hotkey::register(app.handle(), &settings);
-            if settings.realtime.enabled
-                && settings.realtime.provider == "offline"
-                && settings.live_cleanup.enabled
-                && settings.live_cleanup.paste_at_end
-            {
+            // Load the local model at startup so the first dictation does not pay for it.
+            let local_model = if settings.realtime.enabled {
+                (settings.realtime.provider == "offline"
+                    && settings.live_cleanup.enabled
+                    && settings.live_cleanup.paste_at_end)
+                    .then(|| settings.realtime.model.clone())
+            } else {
+                (settings.provider == "offline").then(|| settings.model.clone())
+            };
+            if let Some(model) = local_model {
                 let root = app.state::<AppState>().store.model_dir();
-                let model = settings.realtime.model.clone();
                 tauri::async_runtime::spawn(async move {
                     let _ = transcribe::native::prepare(root, model).await;
                 });

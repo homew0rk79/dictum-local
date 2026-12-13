@@ -36,11 +36,24 @@ pub struct HistorySettings {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", default)]
 pub struct RealtimeSettings {
     pub enabled: bool,
     pub provider: String,
     pub model: String,
+    /// Local streaming: add ¿? from the final pitch contour. Missing in old configs -> true.
+    pub intonation_questions: bool,
+}
+
+impl Default for RealtimeSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            provider: "offline".into(),
+            model: "nemotron-streaming".into(),
+            intonation_questions: true,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -138,11 +151,7 @@ impl Default for AppSettings {
             zero_retention: true,
             fallback_provider: None,
             allow_cloud_fallback: false,
-            realtime: RealtimeSettings {
-                enabled: false,
-                provider: "offline".into(),
-                model: "nemotron-streaming".into(),
-            },
+            realtime: RealtimeSettings::default(),
             live_cleanup: LiveCleanupSettings::default(),
             sync: SyncSettings {
                 enabled: false,
@@ -864,6 +873,7 @@ mod tests {
                 enabled: true,
                 provider: "mistral".into(),
                 model: "voxtral-mini-transcribe-realtime-2602".into(),
+                intonation_questions: true,
             },
             ..AppSettings::default()
         };

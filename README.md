@@ -1,5 +1,7 @@
 # Dictum Local
 
+**Español** · [English](README.en.md)
+
 Dictado por voz para Windows. Escribe mientras hablas y pule el texto al terminar, con modelos que se ejecutan en tu equipo. Está pensado para quien dicta en español o inglés y mezcla términos como *pull request*, *merge* o *deploy* sin cambiar de idioma.
 
 [Descargar el instalador para Windows](https://github.com/homew0rk79/dictum-local/releases/latest)

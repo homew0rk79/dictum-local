@@ -167,6 +167,12 @@ export default function Settings({ initial, providers, devices, apiKeyHints, onS
                     label={t("Type the draft as I speak", "Écrire le brouillon pendant la dictée")}
                     description={t("Replace the draft after dictation when the editor can verify it. Otherwise, copy the correction from Dictum.", "Remplacer le brouillon quand l’éditeur permet de le vérifier. Sinon, copiez le texte corrigé depuis Dictum.")}
                   /> : null}
+                  <Toggle
+                    checked={settings.realtime.intonationQuestions}
+                    onChange={(intonationQuestions) => patch("realtime", { ...settings.realtime, intonationQuestions })}
+                    label={t("Detect questions from intonation", "Détecter les questions à l’intonation")}
+                    description={t("Add question marks when your voice rises at the end of a sentence.", "Ajouter un point d’interrogation quand la voix monte en fin de phrase.")}
+                  />
                   <Field
                     label={t("Local Ollama model", "Modèle Ollama local")}
                     hint={t("Install or update Ollama, disable its cloud features, and download this model. No API key is needed.", "Installez ou mettez à jour Ollama, désactivez ses fonctions cloud et téléchargez ce modèle. Aucune clé API n’est requise.")}
@@ -177,6 +183,28 @@ export default function Settings({ initial, providers, devices, apiKeyHints, onS
               </> : null}
             </>
           : <>
+              {settings.provider === "offline" ? <>
+                <Toggle
+                  checked={settings.liveCleanup.enabled && settings.liveCleanup.pasteAtEnd}
+                  onChange={(enabled) => patch("liveCleanup", { ...settings.liveCleanup, enabled, pasteAtEnd: enabled || settings.liveCleanup.pasteAtEnd })}
+                  label={t("Polish dictation locally", "Corriger la dictée localement")}
+                  description={t("After transcription, a local Ollama model fixes spelling, punctuation and misheard words using the context.", "Après la transcription, un modèle Ollama local corrige l’orthographe, la ponctuation et les mots mal compris selon le contexte.")}
+                />
+                {settings.liveCleanup.enabled && settings.liveCleanup.pasteAtEnd ? <div className="nested-settings">
+                  <Toggle
+                    checked={settings.realtime.intonationQuestions}
+                    onChange={(intonationQuestions) => patch("realtime", { ...settings.realtime, intonationQuestions })}
+                    label={t("Detect questions from intonation", "Détecter les questions à l’intonation")}
+                    description={t("Add question marks when your voice rises at the end of a sentence.", "Ajouter un point d’interrogation quand la voix monte en fin de phrase.")}
+                  />
+                  <Field
+                    label={t("Local Ollama model", "Modèle Ollama local")}
+                    hint={t("Install or update Ollama, disable its cloud features, and download this model. No API key is needed.", "Installez ou mettez à jour Ollama, désactivez ses fonctions cloud et téléchargez ce modèle. Aucune clé API n’est requise.")}
+                  >
+                    <Input value={settings.liveCleanup.model} onChange={(event) => patch("liveCleanup", { ...settings.liveCleanup, model: event.target.value })} />
+                  </Field>
+                </div> : null}
+              </> : null}
               <Toggle disabled={settings.provider === "offline" && !settings.formatting.provider} checked={settings.formatting.enabled} onChange={(enabled) => patch("formatting", { ...settings.formatting, enabled })} label={t("Clean up my text with AI", "Nettoyer mon texte avec l’IA")} description={t("Remove hesitations, fix grammar, and match the tone of the app you're writing in.", "Retirer les hésitations, corriger la grammaire et adapter le ton à votre application.")} />
               <div className="nested-settings">
                 <FormatterConnection settings={settings} providers={providers} apiKeyHints={apiKeyHints} onChange={next => { setSettings(next); setDirty(true); }} />

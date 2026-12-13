@@ -6,12 +6,13 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use tokio_util::sync::CancellationToken;
 
-use crate::format::{live_cleanup_messages, validate_live_cleanup};
+use crate::format::{live_cleanup_messages, polish_live_cleanup, LiveCleanup};
 
 const OLLAMA_LOOPBACK: &str = "http://127.0.0.1:11434";
 const TIMEOUT: Duration = Duration::from_secs(20);
 const MAX_INPUT_BYTES: usize = 6_000;
 const KEEP_ALIVE: &str = "15m";
+const TIMED_OUT: &str = "local cleanup timed out";
 
 #[derive(Clone, Serialize)]
 #[serde(tag = "status", rename_all = "lowercase")]
@@ -65,10 +66,22 @@ impl PreviewState {
     }
 }
 
-pub(crate) async fn clean(model: &str, raw: &str, dictionary: &[String]) -> Result<String> {
+/// Polish `raw` with the local model, sentence by sentence (see `format::polish_live_cleanup`).
+/// An `Err` means the model produced nothing at all; the caller falls back to
+/// `format::finalize_without_model`.
+pub(crate) async fn clean(model: &str, raw: &str, dictionary: &[String]) -> Result<LiveCleanup> {
     tokio::time::timeout(TIMEOUT, clean_inner(model, raw, dictionary))
         .await
-        .context("local cleanup timed out")?
+        .context(TIMED_OUT)?
+}
+
+/// Short code for logs (never text) describing why `clean` failed.
+pub(crate) fn failure_code(error: &anyhow::Error) -> &'static str {
+    if error.to_string() == TIMED_OUT {
+        "timeout"
+    } else {
+        "model_error"
+    }
 }
 
 pub(crate) async fn prepare(model: &str) {
@@ -90,7 +103,7 @@ pub(crate) async fn prepare(model: &str) {
     .await;
 }
 
-async fn clean_inner(model: &str, raw: &str, dictionary: &[String]) -> Result<String> {
+async fn clean_inner(model: &str, raw: &str, dictionary: &[String]) -> Result<LiveCleanup> {
     ensure!(
         !raw.is_empty() && raw.len() <= MAX_INPUT_BYTES,
         "unsupported dictation length"
@@ -119,8 +132,7 @@ async fn clean_inner(model: &str, raw: &str, dictionary: &[String]) -> Result<St
         .pointer("/message/content")
         .and_then(Value::as_str)
         .context("local cleanup returned no text")?;
-    validate_live_cleanup(raw, output, dictionary)
-        .context("local cleanup changed dictation content")
+    Ok(polish_live_cleanup(raw, output, dictionary))
 }
 
 async fn checked_model(model: &str) -> Result<(Client, String)> {

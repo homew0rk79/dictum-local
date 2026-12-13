@@ -13,3 +13,9 @@ src-tauri/gen/
 .secrets/
 .tmp/
 src-tauri/native-runtime/
+
+# Evaluacion ASR: audio y reportes fuera del repo
+scripts/eval/**/*.wav
+scripts/eval/**/reports/
+scripts/eval/**/report.md
+scripts/eval/**/results.json
