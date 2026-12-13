@@ -1,0 +1,188 @@
+[
+    {
+        "id":  "p01",
+        "category":  "yesno",
+        "text":  "¿Ya terminaste el refactor?",
+        "is_question":  true,
+        "pair":  "a"
+    },
+    {
+        "id":  "p02",
+        "category":  "yesno",
+        "text":  "Ya terminaste el refactor.",
+        "is_question":  false,
+        "pair":  "a"
+    },
+    {
+        "id":  "p03",
+        "category":  "yesno",
+        "text":  "¿Lo revisas hoy?",
+        "is_question":  true,
+        "pair":  "b"
+    },
+    {
+        "id":  "p04",
+        "category":  "yesno",
+        "text":  "Lo revisas hoy.",
+        "is_question":  false,
+        "pair":  "b"
+    },
+    {
+        "id":  "p05",
+        "category":  "yesno",
+        "text":  "¿El build pasó?",
+        "is_question":  true,
+        "pair":  "c"
+    },
+    {
+        "id":  "p06",
+        "category":  "yesno",
+        "text":  "El build pasó.",
+        "is_question":  false,
+        "pair":  "c"
+    },
+    {
+        "id":  "p07",
+        "category":  "yesno",
+        "text":  "¿Puedes revisar el pull request?",
+        "is_question":  true,
+        "pair":  "d"
+    },
+    {
+        "id":  "p08",
+        "category":  "yesno",
+        "text":  "Puedes revisar el pull request.",
+        "is_question":  false,
+        "pair":  "d"
+    },
+    {
+        "id":  "p09",
+        "category":  "yesno",
+        "text":  "¿Hiciste merge a main?",
+        "is_question":  true,
+        "pair":  "e"
+    },
+    {
+        "id":  "p10",
+        "category":  "yesno",
+        "text":  "Hiciste merge a main.",
+        "is_question":  false,
+        "pair":  "e"
+    },
+    {
+        "id":  "p11",
+        "category":  "yesno",
+        "text":  "¿Está corriendo el deploy?",
+        "is_question":  true,
+        "pair":  "f"
+    },
+    {
+        "id":  "p12",
+        "category":  "yesno",
+        "text":  "Está corriendo el deploy.",
+        "is_question":  false,
+        "pair":  "f"
+    },
+    {
+        "id":  "p13",
+        "category":  "wh",
+        "text":  "¿Qué hora es?",
+        "is_question":  true
+    },
+    {
+        "id":  "p14",
+        "category":  "wh",
+        "text":  "¿Cómo configuro el webhook?",
+        "is_question":  true
+    },
+    {
+        "id":  "p15",
+        "category":  "wh",
+        "text":  "¿Por qué falla el test de integración?",
+        "is_question":  true
+    },
+    {
+        "id":  "p16",
+        "category":  "wh",
+        "text":  "¿Cuándo hacemos el deploy a producción?",
+        "is_question":  true
+    },
+    {
+        "id":  "p17",
+        "category":  "indirect",
+        "text":  "No sé qué hora es.",
+        "is_question":  false
+    },
+    {
+        "id":  "p18",
+        "category":  "indirect",
+        "text":  "Dime cómo configuro el webhook.",
+        "is_question":  false
+    },
+    {
+        "id":  "p19",
+        "category":  "indirect",
+        "text":  "Quiero saber si el build pasó.",
+        "is_question":  false
+    },
+    {
+        "id":  "p20",
+        "category":  "indirect",
+        "text":  "Me pregunto por qué falla el test.",
+        "is_question":  false
+    },
+    {
+        "id":  "p21",
+        "category":  "mixed",
+        "text":  "Terminé el refactor. ¿Lo revisas hoy?",
+        "is_question":  true
+    },
+    {
+        "id":  "p22",
+        "category":  "mixed",
+        "text":  "Ya corrí los tests, pero no sé si el coverage bajó. ¿Lo puedes revisar?",
+        "is_question":  true
+    },
+    {
+        "id":  "p23",
+        "category":  "tag",
+        "text":  "Hiciste el commit, ¿verdad?",
+        "is_question":  true
+    },
+    {
+        "id":  "p24",
+        "category":  "trap",
+        "text":  "Primero actualizo las dependencias, luego corro los tests y después hago el deploy.",
+        "is_question":  false
+    },
+    {
+        "id":  "p25",
+        "category":  "trap",
+        "text":  "Si el build pasa, hacemos merge a main.",
+        "is_question":  false
+    },
+    {
+        "id":  "p26",
+        "category":  "exclamative",
+        "text":  "¡Qué bien funciona el modelo!",
+        "is_question":  false
+    },
+    {
+        "id":  "p27",
+        "category":  "homophone",
+        "text":  "A ver qué tan bien suena el micrófono.",
+        "is_question":  false
+    },
+    {
+        "id":  "p28",
+        "category":  "homophone",
+        "text":  "También funciona en Linux.",
+        "is_question":  false
+    },
+    {
+        "id":  "p29",
+        "category":  "homophone",
+        "text":  "No suena tan bien como antes.",
+        "is_question":  false
+    }
+]
