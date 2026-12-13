@@ -1,9 +1,15 @@
+use sherpa_onnx_sys as _;
+
 fn main() {
     // The build dependency ensures the versioned native runtime is ready before packaging.
-    // Copy it into a predictable resource directory for both NSIS and MSI installations.
+    // Copy it into a predictable resource directory for the Windows installer.
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         let out = std::path::PathBuf::from(std::env::var("OUT_DIR").expect("Cargo OUT_DIR"));
-        let profile = out.ancestors().nth(3).expect("Cargo profile directory");
+        let profile_name = std::env::var_os("PROFILE").expect("Cargo profile name");
+        let profile = out
+            .ancestors()
+            .find(|directory| directory.file_name() == Some(profile_name.as_os_str()))
+            .expect("Cargo profile directory");
         let runtime = std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap())
             .join("native-runtime");
         std::fs::create_dir_all(&runtime).expect("native runtime directory");
@@ -15,8 +21,13 @@ fn main() {
             "sherpa-onnx-c-api.dll",
             "sherpa-onnx-cxx-api.dll",
         ] {
-            let bytes = std::fs::read(profile.join(name))
-                .expect("Native runtime DLL missing; rebuild sherpa-onnx-sys");
+            let source = profile.join(name);
+            let bytes = std::fs::read(&source).unwrap_or_else(|error| {
+                panic!(
+                    "Could not read native runtime DLL {}: {error}",
+                    source.display()
+                );
+            });
             // Integration tests execute in deps/. Keep the pinned DLLs beside
             // them so an unrelated ONNX Runtime on PATH cannot shadow our ABI.
             for directory in [&runtime, &test_runtime] {
