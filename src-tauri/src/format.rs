@@ -1103,11 +1103,9 @@ fn unit_spans(
             (to_p, (gap - to_p).min(anchor(q).head))
         } else {
             let total = anchor(p).tail + anchor(q).head;
-            let to_p = if total == 0 {
-                0
-            } else {
-                (gap * anchor(p).tail + total / 2) / total
-            };
+            let to_p = (gap * anchor(p).tail + total / 2)
+                .checked_div(total)
+                .unwrap_or(0);
             (to_p, gap - to_p)
         };
         ranges[p].as_mut().expect("matched unit").1 += to_p;

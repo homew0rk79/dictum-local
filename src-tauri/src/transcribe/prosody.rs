@@ -357,7 +357,7 @@ fn sentence_ranges(text: &str) -> Vec<(usize, usize)> {
     for (n, &(i, c)) in chars.iter().enumerate() {
         let boundary = chars
             .get(n + 1)
-            .map_or(true, |(_, next)| next.is_whitespace());
+            .is_none_or(|(_, next)| next.is_whitespace());
         if is_terminal(c) && boundary {
             out.push((start, i + c.len_utf8()));
             start = i + c.len_utf8();
@@ -383,7 +383,7 @@ fn sentence_cuts(tokens: &[String], timestamps: &[f32]) -> Vec<f32> {
         let punct = !t.is_empty() && t.chars().all(is_terminal);
         let next_ok = tokens
             .get(i + 1)
-            .map_or(true, |n| n.starts_with(char::is_whitespace));
+            .is_none_or(|n| n.starts_with(char::is_whitespace));
         if !(punct && next_ok) {
             continue;
         }
