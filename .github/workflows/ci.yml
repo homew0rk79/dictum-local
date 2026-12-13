@@ -40,7 +40,16 @@ jobs:
       - run: npm audit --omit=dev --audit-level=high
       - uses: dtolnay/rust-toolchain@stable
       - uses: taiki-e/install-action@cargo-audit
-      # The Rust lockfile lives under src-tauri/, not the repository root, so it has to be
-      # named explicitly. Unmaintained/unsound advisories are reported but don't fail the
-      # build; only actual vulnerabilities do.
-      - run: cargo audit --file src-tauri/Cargo.lock
+      - name: Audit Rust dependencies for the supported Windows target
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $packages = cargo tree --manifest-path src-tauri/Cargo.toml --locked --target x86_64-pc-windows-msvc --prefix none
+          if ($LASTEXITCODE -ne 0) { throw 'Could not resolve the Windows dependency graph.' }
+          # Cargo.lock contains dependencies for every target. The two advisories
+          # below apply to packages outside the shipped Windows dependency graph.
+          if ($packages -match '^(glib|memmap2) v') {
+            throw 'Reassess disabled-platform advisories before adding these packages to Windows.'
+          }
+          cargo audit --file src-tauri/Cargo.lock --ignore RUSTSEC-2024-0429 --ignore RUSTSEC-2026-0186
+          exit $LASTEXITCODE
