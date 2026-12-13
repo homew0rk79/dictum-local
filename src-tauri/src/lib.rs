@@ -9,6 +9,7 @@ pub mod format;
 pub mod hotkey;
 pub mod inject;
 pub mod keychain;
+mod live_cleanup;
 pub mod store;
 pub mod sync;
 pub mod transcribe;
@@ -60,6 +61,15 @@ pub fn run() {
         .setup(move |app| {
             let _ = setup_tray(app);
             let _ = hotkey::register(app.handle(), &settings);
+            if settings.realtime.enabled && settings.realtime.provider == "offline"
+                && settings.live_cleanup.enabled && settings.live_cleanup.paste_at_end
+            {
+                let root = app.state::<AppState>().store.model_dir();
+                let model = settings.realtime.model.clone();
+                tauri::async_runtime::spawn(async move {
+                    let _ = transcribe::native::prepare(root, model).await;
+                });
+            }
             // Reconcile the OS launch-at-login entry with the saved preference. `save_settings`
             // only acts when the value *changes*, so anything that drops the entry behind the
             // app's back - reinstalling (the uninstaller removes it), moving the executable,
@@ -113,6 +123,7 @@ pub fn run() {
             commands::start_recording,
             commands::stop_recording,
             commands::cancel_recording,
+            commands::get_live_cleanup,
             commands::get_history,
             commands::delete_history,
             commands::copy_text,
@@ -171,6 +182,7 @@ fn setup_tray(app: &mut tauri::App) -> Result<()> {
                     "Pause dictation"
                 });
                 if paused {
+                    commands::invalidate_live_cleanup(app, &state);
                     state.audio.cancel();
                     let _ = app.global_shortcut().unregister_all();
                 } else if let Ok(settings) = state.store.settings() {

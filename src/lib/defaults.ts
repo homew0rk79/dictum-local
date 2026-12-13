@@ -31,6 +31,7 @@ export const defaultSettings: AppSettings = {
   fallbackProvider: null,
   allowCloudFallback: false,
   realtime: { enabled: false, provider: "mistral", model: "voxtral-mini-transcribe-realtime-2602" },
+  liveCleanup: { enabled: false, pasteAtEnd: false, inlineDraft: false, model: "qwen3:4b" },
   sync: { enabled: false, endpoint: "", username: "" },
 };
 

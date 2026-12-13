@@ -49,21 +49,41 @@ pub fn inject(text: &str, mode: &str) -> Result<()> {
 }
 
 pub fn replace_previous(text: &str, previous: &str, mode: &str) -> Result<()> {
-    let mut enigo =
-        Enigo::new(&Settings::default()).context("could not initialize system input")?;
-    enigo.key(Key::Shift, Direction::Press)?;
-    let length = previous.encode_utf16().count();
-    let mut selection = Ok(());
-    for _ in 0..length {
-        if let Err(error) = enigo.key(Key::LeftArrow, Direction::Click) {
-            selection = Err(anyhow::Error::from(error));
-            break;
-        }
-    }
-    let released = enigo.key(Key::Shift, Direction::Release);
-    selection?;
-    released?;
+    select_left(previous.encode_utf16().count())?;
     inject(text, mode)
+}
+
+fn select_left(length: usize) -> Result<()> {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS,
+        KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, VK_LEFT, VK_SHIFT,
+    };
+
+    let key = |code, flags| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT { wVk: code, dwFlags: flags, ..Default::default() },
+        },
+    };
+    let release_shift = key(VK_SHIFT, KEYEVENTF_KEYUP);
+    let release_left = key(VK_LEFT, KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP);
+    let mut inputs = Vec::new();
+    inputs.push(key(VK_SHIFT, KEYBD_EVENT_FLAGS(0)));
+    for _ in 0..length {
+        inputs.push(key(VK_LEFT, KEYEVENTF_EXTENDEDKEY));
+        inputs.push(release_left);
+    }
+    inputs.push(release_shift);
+
+    let size = std::mem::size_of::<INPUT>() as i32;
+    let sent = unsafe { SendInput(&inputs, size) } as usize;
+    if sent != inputs.len() {
+        if sent != 0 {
+            let _ = unsafe { SendInput(&[release_left, release_shift], size) };
+        }
+        anyhow::bail!("could not select the draft");
+    }
+    Ok(())
 }
 
 /// Applies only the visible difference between what's currently typed at the cursor and a
@@ -110,6 +130,186 @@ pub fn live_update(previous: &str, next: &str) -> Result<()> {
 /// dictation (formatting's polish, or cancellation), when there's no further competing traffic.
 pub fn type_only(text: &str) -> Result<()> {
     type_text(text)
+}
+
+pub(crate) fn modifiers_held() -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        GetAsyncKeyState, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
+    };
+    [VK_CONTROL, VK_SHIFT, VK_MENU, VK_LWIN, VK_RWIN]
+        .iter()
+        .any(|key| unsafe { GetAsyncKeyState(i32::from(key.0)) } < 0)
+}
+
+pub(crate) async fn wait_for_modifiers_to_release() -> bool {
+    tokio::time::timeout(Duration::from_millis(1250), async {
+        while modifiers_held() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .is_ok()
+}
+
+/// Use the editor's text range only when it still contains exactly the draft Dictum wrote.
+/// An editor without text ranges leaves the correction available for manual copying.
+pub(crate) fn replace_verified_draft(
+    previous: &str,
+    text: &str,
+    may_write: impl Fn() -> bool,
+) -> Result<bool> {
+    use windows::Win32::Foundation::BOOL;
+    use windows::Win32::System::Com::{
+        CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER,
+        COINIT_MULTITHREADED,
+    };
+    use windows::Win32::UI::Accessibility::{
+        CUIAutomation8, IUIAutomation2, IUIAutomationTextPattern, IUIAutomationTextPattern2,
+        IUIAutomationTextRange, TextPatternRangeEndpoint_End, TextPatternRangeEndpoint_Start,
+        TextUnit_Character, UIA_TextPattern2Id, UIA_TextPatternId,
+    };
+
+    struct ComApartment;
+    impl Drop for ComApartment {
+        fn drop(&mut self) {
+            unsafe { CoUninitialize() };
+        }
+    }
+
+    let reject = |reason: &str| {
+        if std::env::var_os("DICTUM_LOCAL_TIMINGS").is_some() {
+            eprintln!("draft verification: {reason}");
+        }
+        Ok(false)
+    };
+    if previous.is_empty() || text.is_empty() || !may_write() {
+        return reject("insertion no longer current");
+    }
+    unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.ok()?;
+    let _apartment = ComApartment;
+    let automation: IUIAutomation2 =
+        unsafe { CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER) }?;
+    unsafe {
+        automation.SetConnectionTimeout(300)?;
+        automation.SetTransactionTimeout(350)?;
+    }
+    let editor = unsafe { automation.GetFocusedElement() }?;
+    if unsafe { editor.CurrentIsPassword() }?.as_bool() {
+        return reject("protected editor");
+    }
+    let Ok(pattern) = (unsafe { editor.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId) }) else {
+        return reject("editor does not expose a text range");
+    };
+    let start = TextPatternRangeEndpoint_Start;
+    let end = TextPatternRangeEndpoint_End;
+    let mut selection_caret = None;
+    if let Ok(selections) = unsafe { pattern.GetSelection() } {
+        match unsafe { selections.Length() }? {
+            0 => {}
+            1 => {
+                let selection = unsafe { selections.GetElement(0) }?;
+                if unsafe { selection.CompareEndpoints(start, &selection, end) }? != 0 {
+                    return reject("user text is selected");
+                }
+                selection_caret = Some(selection);
+            }
+            _ => return reject("editor has multiple selections"),
+        }
+    }
+    let mut caret_active = BOOL::default();
+    let caret = unsafe { editor.GetCurrentPatternAs::<IUIAutomationTextPattern2>(UIA_TextPattern2Id) }
+        .and_then(|pattern| unsafe { pattern.GetCaretRange(&mut caret_active) })
+        .ok()
+        .filter(|_| caret_active.as_bool())
+        .or(selection_caret);
+    let Some(caret) = caret else { return reject("editor does not expose the cursor") };
+    if unsafe { caret.CompareEndpoints(start, &caret, end) }? != 0 {
+        return reject("editor reports an invalid cursor range");
+    }
+    // Some editors omit the last space from their text ranges even when speech provided it.
+    let mut verified = None;
+    for expected in [previous, previous.trim_end_matches(' ')] {
+        if expected.is_empty() {
+            break;
+        }
+        let draft = unsafe { caret.Clone() }?;
+        let count = i32::try_from(expected.chars().count())?;
+        let limit = i32::try_from(expected.encode_utf16().count())?.saturating_add(1);
+        unsafe { draft.MoveEndpointByUnit(start, TextUnit_Character, -count) }?;
+        if unsafe { draft.GetText(limit) }?.as_wide().iter().copied().eq(expected.encode_utf16()) {
+            verified = Some((draft, expected, limit));
+            break;
+        }
+        if expected == previous && !previous.ends_with(' ') {
+            break;
+        }
+    }
+    let Some((draft, expected, limit)) = verified else { return reject("text before the cursor differs from the draft") };
+    let focused = unsafe { automation.GetFocusedElement() }?;
+    if !unsafe { automation.CompareElements(&editor, &focused) }?.as_bool() || !may_write() {
+        return reject("focus changed before selecting the draft");
+    }
+
+    let read_selection = || -> Result<Option<IUIAutomationTextRange>> {
+        let selections = unsafe { pattern.GetSelection() }?;
+        if unsafe { selections.Length() }? == 1 {
+            return Ok(Some(unsafe { selections.GetElement(0) }?));
+        }
+        Ok(None)
+    };
+    let insert_when_selected = || -> Result<bool> {
+        // Selection can be reported asynchronously by the editor.
+        for attempt in 0..=4 {
+            if !may_write() {
+                return Ok(false);
+            }
+            if let Some(selected) = read_selection().ok().flatten() {
+                let exact = unsafe { selected.GetText(limit) }.is_ok_and(|value| {
+                    value.as_wide().iter().copied().eq(expected.encode_utf16())
+                });
+                if exact {
+                    let focused = unsafe { automation.GetFocusedElement() }?;
+                    if unsafe { automation.CompareElements(&editor, &focused) }?.as_bool()
+                        && may_write()
+                        && !modifiers_held()
+                    {
+                        type_only(text)?;
+                        return Ok(true);
+                    }
+                    return Ok(false);
+                }
+            }
+            if attempt < 4 {
+                thread::sleep(Duration::from_millis(30));
+            }
+        }
+        Ok(false)
+    };
+    if unsafe { draft.Select() }.is_ok() && insert_when_selected()? {
+        return Ok(true);
+    }
+
+    // Try a keyboard selection only if the editor is still at the original, collapsed caret.
+    let Some(selection) = read_selection()? else {
+        return reject("editor did not report a selection");
+    };
+    if unsafe { selection.CompareEndpoints(start, &selection, end) }? != 0
+        || unsafe { selection.CompareEndpoints(end, &caret, end) }? != 0
+    {
+        return reject("the selected range could not be verified");
+    }
+    let focused = unsafe { automation.GetFocusedElement() }?;
+    if !unsafe { automation.CompareElements(&editor, &focused) }?.as_bool()
+        || !may_write()
+        || modifiers_held()
+    {
+        return reject("focus or modifiers changed before selecting with the keyboard");
+    }
+    select_left(expected.chars().count())?;
+    if insert_when_selected()? {
+        return Ok(true);
+    }
+    reject("the keyboard selection could not be verified")
 }
 
 fn common_prefix_len(a: &str, b: &str) -> usize {

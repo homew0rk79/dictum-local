@@ -191,6 +191,16 @@ Live mode needs a compatible model: direct Mistral, OpenAI, Deepgram/Flux, Eleve
 
 Because the text is inserted as it is recognised, there is no opportunity to rewrite the whole sentence afterwards — which is why AI formatting and snippet expansion are unavailable in Live mode. Vocabulary hints are sent when the selected streaming contract supports them. The Snippets and Dictionary pages say so while it is on.
 
+### Clean up a local Live dictation
+
+Enable **Preview local cleanup after dictation** to get a corrected copy of your last Live dictation. Dictum keeps typing at the cursor while you speak. After you stop, it shows the corrected text on the Dictation page, where you can copy it.
+
+1. Install a current version of [Ollama for Windows](https://docs.ollama.com/windows). Turn off its cloud features and restart it using the [local-only setup guide](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features).
+2. Download the default model with `ollama pull qwen3:4b`.
+3. In Dictum, choose **Live** and **On this computer**. Enable **Preview local cleanup after dictation**, then save your settings.
+
+Try a sentence with both languages, such as “Eh, revisa el pull request antes de hacer merge a main”. The cleanup aims to correct obvious spelling and punctuation and remove hesitation sounds while preserving technical terms. Cleanup accepts dictations up to 6,000 UTF-8 bytes. If Ollama is unavailable, cloud features are enabled, or cleanup fails, the dictation already typed in your app stays intact.
+
 ### Long dictation
 
 There is no recording length limit. In Polished mode, long recordings are split internally into provider-sized parts, cut at a natural pause rather than mid-word, transcribed in parallel, and reassembled in order. Nothing about the split is surfaced to you. In Live mode there is no splitting at all.

@@ -13,6 +13,7 @@ use tokio_util::sync::CancellationToken;
 use crate::audio::{AudioDevice, AudioRecorder};
 use crate::focus::{self, FocusedApp};
 use crate::format::{self, FormatIntent, FormatProvider};
+use crate::live_cleanup::{self, Preview, PreviewState, Ticket};
 use crate::store::{AppSettings, DictionaryTerm, HistoryItem, ProviderManifest, Snippet, Store};
 use crate::transcribe::{create_provider, TranscribeError, TranscribeOpts};
 use crate::{autostart, hotkey, inject, keychain, sync};
@@ -37,12 +38,14 @@ pub struct AppState {
     /// instead of inserted as text. Synthetically releasing a key the user is physically
     /// holding down doesn't work, so live typing is simply not possible in that mode.
     pub realtime_live_typing: AtomicBool,
+    paste_polished_at_end: AtomicBool,
     /// Incremented once per dictation. A realtime session that is still draining when the next
     /// dictation begins would otherwise keep typing into it and overwrite the newer session's
     /// bookkeeping; each session captures the epoch it belongs to and goes silent once it no
     /// longer matches.
     pub dictation_epoch: AtomicU64,
     pub operation: Mutex<CancellationToken>,
+    live_cleanup: Mutex<PreviewState>,
 }
 
 impl AppState {
@@ -61,8 +64,10 @@ impl AppState {
             realtime_done: Mutex::new(None),
             realtime_live: Mutex::new(None),
             realtime_live_typing: AtomicBool::new(false),
+            paste_polished_at_end: AtomicBool::new(false),
             dictation_epoch: AtomicU64::new(0),
             operation: Mutex::new(CancellationToken::new()),
+            live_cleanup: Mutex::new(PreviewState::default()),
         }
     }
 }
@@ -159,6 +164,13 @@ pub fn save_settings(
             };
         }
         return Err(display(error));
+    }
+    if settings.live_cleanup != previous.live_cleanup
+        || settings.realtime.enabled != previous.realtime.enabled
+        || settings.realtime.provider != previous.realtime.provider
+        || settings.realtime.model != previous.realtime.model
+    {
+        invalidate_live_cleanup(&app, &state);
     }
     state
         .store
@@ -456,9 +468,13 @@ pub fn start(app: &AppHandle, state: &AppState, command_mode: bool) -> Result<()
     if state.audio.is_active() {
         return Ok(());
     }
+    if state.live_cleanup.lock().unwrap().begin() {
+        notify_live_cleanup(app);
+    }
     *state.operation.lock().unwrap() = CancellationToken::new();
     let settings = state.store.settings()?;
-    *state.target_app.lock().unwrap() = Some(focus::current());
+    let target = focus::current();
+    *state.target_app.lock().unwrap() = Some(target.clone());
     state.command_mode.store(command_mode, Ordering::SeqCst);
     *state.realtime_final.lock().unwrap() = None;
     *state.realtime_done.lock().unwrap() = None;
@@ -467,7 +483,15 @@ pub fn start(app: &AppHandle, state: &AppState, command_mode: bool) -> Result<()
     // hold-to-talk the held Ctrl/Shift turn every character we type into a shortcut. There,
     // fall back to previewing in the HUD and inserting once at the end (which also keeps AI
     // formatting, unavailable on the live path).
-    let live_typing = !command_mode && settings.hotkey.mode != "hold";
+    let paste_polished = !command_mode
+        && settings.realtime.enabled
+        && settings.realtime.provider == "offline"
+        && settings.live_cleanup.enabled
+        && settings.live_cleanup.paste_at_end;
+    state.paste_polished_at_end.store(paste_polished, Ordering::SeqCst);
+    let live_typing = !command_mode
+        && settings.hotkey.mode != "hold"
+        && (!paste_polished || settings.live_cleanup.inline_draft);
     state
         .realtime_live_typing
         .store(live_typing, Ordering::SeqCst);
@@ -510,16 +534,14 @@ pub fn start(app: &AppHandle, state: &AppState, command_mode: bool) -> Result<()
         settings.whisper_mode,
         live_tx,
     )?;
-    show_overlay(app);
+    if paste_polished {
+        let model = settings.live_cleanup.model;
+        tauri::async_runtime::spawn(async move { live_cleanup::prepare(&model).await });
+    }
+    show_recording_overlay(app, target, epoch);
     emit(
         app,
-        DictationEvent {
-            phase: "listening",
-            level: Some(0.0),
-            message: None,
-            text: None,
-            error_code: None,
-        },
+        serde_json::json!({"phase": "listening", "level": 0.0, "recordingStarted": true}),
     );
     let _ = app.emit("recording:start", ());
     Ok(())
@@ -535,16 +557,22 @@ pub async fn stop_pipeline(app: AppHandle) -> Result<()> {
     if !state.audio.is_active() {
         return Ok(());
     }
+    let epoch = state.dictation_epoch.load(Ordering::SeqCst);
+    let cleanup_ticket = state.live_cleanup.lock().unwrap().ticket();
     let _ = app.emit("recording:stop", ());
     let capture = match state.audio.stop() {
         Ok(capture) => capture,
         Err(error) => {
-            emit_error(&app, "empty_audio", &error.to_string());
-            hide_overlay_later(app.clone(), 1800);
+            if state.dictation_epoch.load(Ordering::SeqCst) == epoch {
+                emit_error(&app, "empty_audio", &error.to_string());
+                hide_overlay_later(app.clone(), 1800, epoch);
+            }
             return Err(error);
         }
     };
-    if state.busy.swap(true, Ordering::SeqCst) {
+    if state.dictation_epoch.load(Ordering::SeqCst) != epoch
+        || state.busy.swap(true, Ordering::SeqCst)
+    {
         return Ok(());
     }
     emit(
@@ -557,26 +585,36 @@ pub async fn stop_pipeline(app: AppHandle) -> Result<()> {
             error_code: None,
         },
     );
-    let result = process_capture(&app, capture).await;
+    let result = process_capture(&app, capture, cleanup_ticket).await;
+    if state.dictation_epoch.load(Ordering::SeqCst) != epoch {
+        return Ok(());
+    }
     state.busy.store(false, Ordering::SeqCst);
     match &result {
         Ok(text) => {
+            let ready_to_copy = matches!(
+                state.live_cleanup.lock().unwrap().preview.as_ref(),
+                Some(Preview::Unpasted { .. } | Preview::Original { inserted: false, .. })
+            );
             emit(
                 &app,
                 DictationEvent {
                     phase: "result",
                     level: None,
-                    message: None,
+                    message: ready_to_copy.then_some("Text ready to copy in Dictum"),
                     text: Some(text),
                     error_code: None,
                 },
             );
-            hide_overlay_later(app.clone(), 1500);
+            hide_overlay_later(app.clone(), 1500, epoch);
         }
         Err(error)
             if error
                 .downcast_ref::<TranscribeError>()
-                .is_some_and(|error| matches!(error, TranscribeError::Cancelled)) => {}
+                .is_some_and(|error| matches!(error, TranscribeError::Cancelled)) =>
+        {
+            set_overlay_visible(&app, false, None);
+        }
         Err(error) => {
             emit_error(
                 &app,
@@ -585,16 +623,28 @@ pub async fn stop_pipeline(app: AppHandle) -> Result<()> {
                     .map_or("pipeline_error", TranscribeError::code),
                 &error.to_string(),
             );
-            hide_overlay_later(app.clone(), 2800);
+            hide_overlay_later(app.clone(), 2800, epoch);
         }
     }
     result.map(|_| ())
 }
 
-async fn process_capture(app: &AppHandle, capture: crate::audio::AudioCapture) -> Result<String> {
+async fn process_capture(
+    app: &AppHandle,
+    capture: crate::audio::AudioCapture,
+    cleanup_ticket: Ticket,
+) -> Result<String> {
+    let started = Instant::now();
     let state = app.state::<AppState>();
     let settings = state.store.settings()?;
     let cancellation = state.operation.lock().unwrap().clone();
+    let paste_polished = state.paste_polished_at_end.load(Ordering::SeqCst);
+    let target = state
+        .target_app
+        .lock()
+        .unwrap()
+        .clone()
+        .unwrap_or_else(focus::current);
     let dictionary: Vec<String> = state
         .store
         .dictionary()?
@@ -649,6 +699,9 @@ async fn process_capture(app: &AppHandle, capture: crate::audio::AudioCapture) -
             .on_device();
     }
     let used_realtime = !raw_parts.is_empty();
+    if paste_polished {
+        state.realtime_live_typing.store(false, Ordering::SeqCst);
+    }
     let chunks = if raw_parts.is_empty() {
         capture.chunks.as_slice()
     } else {
@@ -745,12 +798,104 @@ async fn process_capture(app: &AppHandle, capture: crate::audio::AudioCapture) -
         history_model = billed_model;
     }
     let raw = combine_transcript_parts(&raw_parts);
-    let target = state
-        .target_app
-        .lock()
-        .unwrap()
-        .clone()
-        .unwrap_or_else(focus::current);
+    let keep_inserted = |text: &str| -> Result<()> {
+        *state.last_inserted.lock().unwrap() = Some(text.to_owned());
+        if settings.history.enabled {
+            state.store.history_details(&HistoryItem {
+                id: 0,
+                text: text.to_owned(),
+                raw_text: Some(raw.clone()),
+                app_bundle: Some(target.name.clone()),
+                audio_ms: capture.duration_ms as i64,
+                cost_usd: cost,
+                cost_known,
+                segments: segments.clone(),
+                model: history_model.clone(),
+                created_at: 0,
+            })?;
+            state.store.purge_history(settings.history.retention_days)?;
+        }
+        Ok(())
+    };
+    if paste_polished {
+        let cleanup_started = Instant::now();
+        if !publish_live_cleanup(app, &cleanup_ticket, Preview::Pending) {
+            return Err(TranscribeError::Cancelled.into());
+        }
+        emit(
+            app,
+            DictationEvent {
+                phase: "formatting",
+                level: None,
+                message: Some("Polishing your words"),
+                text: None,
+                error_code: None,
+            },
+        );
+        let result = tokio::select! {
+            biased;
+            _ = cancellation.cancelled() => return Err(TranscribeError::Cancelled.into()),
+            _ = cleanup_ticket.cancellation.cancelled() => return Err(TranscribeError::Cancelled.into()),
+            result = live_cleanup::clean(&settings.live_cleanup.model, &raw, &dictionary) => result,
+        };
+        let (text, polished) = match result {
+            Ok(text) => (text, true),
+            Err(_) => (raw.clone(), false),
+        };
+        let cleanup_ms = cleanup_started.elapsed().as_millis();
+        let modifiers_released = tokio::select! {
+            biased;
+            _ = cancellation.cancelled() => return Err(TranscribeError::Cancelled.into()),
+            _ = cleanup_ticket.cancellation.cancelled() => return Err(TranscribeError::Cancelled.into()),
+            released = inject::wait_for_modifiers_to_release() => released,
+        };
+        if cleanup_ticket.cancellation.is_cancelled() || cancellation.is_cancelled() {
+            return Err(TranscribeError::Cancelled.into());
+        }
+        let target_focused = target.still_focused();
+        let may_insert = !text.is_empty() && modifiers_released && target_focused;
+        let draft = state.realtime_live.lock().unwrap().take();
+        let inserted = match draft {
+            Some(draft) if draft == text => true,
+            Some(draft) if may_insert => {
+                let target = target.clone();
+                let text = text.clone();
+                let cancelled = cancellation.clone();
+                let cleanup_cancelled = cleanup_ticket.cancellation.clone();
+                let budget = Duration::from_millis(1400);
+                let deadline = Instant::now() + budget;
+                let edit = tokio::task::spawn_blocking(move || {
+                    inject::replace_verified_draft(&draft, &text, || {
+                        Instant::now() < deadline
+                            && !cancelled.is_cancelled()
+                            && !cleanup_cancelled.is_cancelled()
+                            && target.still_focused()
+                    })
+                });
+                matches!(tokio::time::timeout(budget, edit).await, Ok(Ok(Ok(true))))
+            }
+            Some(_) => false,
+            None => may_insert && inject::type_only(&text).is_ok(),
+        };
+        if std::env::var_os("DICTUM_LOCAL_TIMINGS").is_some() {
+            eprintln!(
+                "local dictation: realtime={used_realtime} recognize_ms={} cleanup_ms={cleanup_ms} polished={polished} target_focused={target_focused} modifiers_released={modifiers_released} inserted={inserted}",
+                cleanup_started.duration_since(started).as_millis(),
+            );
+        }
+        let preview = if !polished {
+            Preview::Original { text: text.clone(), inserted }
+        } else if inserted {
+            Preview::Ready { text: text.clone() }
+        } else {
+            Preview::Unpasted { text: text.clone() }
+        };
+        publish_live_cleanup(app, &cleanup_ticket, preview);
+        if inserted {
+            keep_inserted(&text)?;
+        }
+        return Ok(text);
+    }
     let live_typed = state.realtime_live.lock().unwrap().take();
     match (&live_typed, used_realtime) {
         // Realtime already typed its transcript at the cursor as it was spoken, and that
@@ -762,21 +907,18 @@ async fn process_capture(app: &AppHandle, capture: crate::audio::AudioCapture) -
             if live != &raw {
                 inject::live_update(live, &raw)?;
             }
-            *state.last_inserted.lock().unwrap() = Some(raw.clone());
-            if settings.history.enabled {
-                state.store.history_details(&HistoryItem {
-                    id: 0,
-                    text: raw.clone(),
-                    raw_text: Some(raw.clone()),
-                    app_bundle: Some(target.name.clone()),
-                    audio_ms: capture.duration_ms as i64,
-                    cost_usd: cost,
-                    cost_known,
-                    segments: segments.clone(),
-                    model: history_model.clone(),
-                    created_at: 0,
-                })?;
-                state.store.purge_history(settings.history.retention_days)?;
+            keep_inserted(&raw)?;
+            if settings.live_cleanup.enabled
+                && settings.realtime.enabled
+                && settings.realtime.provider == "offline"
+            {
+                spawn_live_cleanup(
+                    app,
+                    cleanup_ticket,
+                    settings.live_cleanup.model,
+                    raw.clone(),
+                    dictionary,
+                );
             }
             return Ok(raw);
         }
@@ -896,22 +1038,7 @@ async fn process_capture(app: &AppHandle, capture: crate::audio::AudioCapture) -
     } else {
         inject::inject(&final_text, &settings.injection)?;
     }
-    *state.last_inserted.lock().unwrap() = Some(final_text.clone());
-    if settings.history.enabled {
-        state.store.history_details(&HistoryItem {
-            id: 0,
-            text: final_text.clone(),
-            raw_text: Some(raw.clone()),
-            app_bundle: Some(target.name.clone()),
-            audio_ms: capture.duration_ms as i64,
-            cost_usd: cost,
-            cost_known,
-            segments,
-            model: history_model.clone(),
-            created_at: 0,
-        })?;
-        state.store.purge_history(settings.history.retention_days)?;
-    }
+    keep_inserted(&final_text)?;
     Ok(final_text)
 }
 
@@ -928,6 +1055,32 @@ const REALTIME_MAX_ATTEMPTS: u8 = 3;
 // The HUD is a small, fixed-size window; keep a server error readable within it instead of
 // letting a long validation-error payload overflow past its bounds.
 const REALTIME_ERROR_PREVIEW_CHARS: usize = 150;
+
+fn append_realtime_text(state: &AppState, transcript: &str) {
+    if state.paste_polished_at_end.load(Ordering::SeqCst) {
+        if !state
+            .target_app
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(FocusedApp::still_focused)
+        {
+            state.realtime_live_typing.store(false, Ordering::SeqCst);
+            return;
+        }
+        if inject::modifiers_held() {
+            return;
+        }
+    }
+
+    let mut live = state.realtime_live.lock().unwrap();
+    let previous = live.as_deref().unwrap_or_default();
+    if let Some(suffix) = transcript.strip_prefix(previous).filter(|suffix| !suffix.is_empty()) {
+        *live = Some(transcript.to_owned());
+        drop(live);
+        let _ = inject::type_only(suffix);
+    }
+}
 
 fn truncate_reason(reason: &str) -> String {
     if reason.chars().count() <= REALTIME_ERROR_PREVIEW_CHARS {
@@ -1045,15 +1198,7 @@ async fn run_realtime(
                         // risk a Backspace-based fixup racing the target app.
                         let state = app.state::<AppState>();
                         if state.realtime_live_typing.load(Ordering::SeqCst) {
-                            let mut live = state.realtime_live.lock().unwrap();
-                            let previous = live.clone().unwrap_or_default();
-                            if let Some(suffix) = transcript.strip_prefix(previous.as_str()) {
-                                if !suffix.is_empty() {
-                                    *live = Some(transcript.clone());
-                                    drop(live);
-                                    let _ = inject::type_only(suffix);
-                                }
-                            }
+                            append_realtime_text(&state, &transcript);
                         } else if !state.command_mode.load(Ordering::SeqCst) {
                             emit(&app, DictationEvent { phase: "listening", level: None, message: None, text: Some(&transcript), error_code: None });
                         }
@@ -1063,11 +1208,9 @@ async fn run_realtime(
                         if !owns_dictation(&app) { return; }
                         let state = app.state::<AppState>();
                         if state.realtime_live_typing.load(Ordering::SeqCst) {
-                            let mut live=state.realtime_live.lock().unwrap();
-                            let previous=live.clone().unwrap_or_default();
-                            if let Some(suffix)=transcript.strip_prefix(&previous) {
-                                if !suffix.is_empty() { *live=Some(transcript.clone()); drop(live); let _=inject::type_only(suffix); }
-                            }
+                            append_realtime_text(&state, &transcript);
+                        } else if !state.command_mode.load(Ordering::SeqCst) {
+                            emit(&app, DictationEvent { phase: "listening", level: None, message: None, text: Some(&transcript), error_code: None });
                         }
                     }
                     Some(RealtimeEvent::Final(text)) => {
@@ -1079,15 +1222,7 @@ async fn run_realtime(
                         // suffix and nothing is ever deleted mid-stream.
                         let state = app.state::<AppState>();
                         if state.realtime_live_typing.load(Ordering::SeqCst) {
-                            let mut live = state.realtime_live.lock().unwrap();
-                            let previous = live.clone().unwrap_or_default();
-                            if let Some(suffix) = transcript.strip_prefix(previous.as_str()) {
-                                if !suffix.is_empty() {
-                                    *live = Some(transcript.clone());
-                                    drop(live);
-                                    let _ = inject::type_only(suffix);
-                                }
-                            }
+                            append_realtime_text(&state, &transcript);
                         }
                         *state.realtime_final.lock().unwrap() = Some(transcript);
                         let _ = done.send(());
@@ -1148,11 +1283,13 @@ pub fn cancel_recording(app: AppHandle, state: State<'_, AppState>) {
 }
 
 pub fn cancel(app: &AppHandle, state: &AppState) {
+    invalidate_live_cleanup(app, state);
     state.audio.cancel();
     state.operation.lock().unwrap().cancel();
     state.busy.store(false, Ordering::SeqCst);
     state.command_mode.store(false, Ordering::SeqCst);
-    if let Some(live) = state.realtime_live.lock().unwrap().take() {
+    let previous = state.realtime_live.lock().unwrap().take();
+    if let Some(live) = previous.filter(|_| !state.paste_polished_at_end.load(Ordering::SeqCst)) {
         // Realtime may have already typed the in-progress transcript at the cursor; cancelling
         // must mean nothing gets inserted, so remove it rather than leaving it behind.
         let _ = inject::live_update(&live, "");
@@ -1167,10 +1304,63 @@ pub fn cancel(app: &AppHandle, state: &AppState) {
             error_code: None,
         },
     );
-    if let Some(window) = app.get_webview_window("overlay") {
-        let _ = window.hide();
-    }
+    set_overlay_visible(app, false, None);
     let _ = app.emit("recording:cancel", ());
+}
+
+#[tauri::command]
+pub fn get_live_cleanup(
+    window: tauri::WebviewWindow,
+    state: State<'_, AppState>,
+) -> Option<Preview> {
+    if window.label() != "main" {
+        return None;
+    }
+    state.live_cleanup.lock().unwrap().preview.clone()
+}
+
+fn notify_live_cleanup(app: &AppHandle) {
+    let _ = app.emit_to("main", "live-cleanup-state", ());
+}
+
+pub(crate) fn invalidate_live_cleanup(app: &AppHandle, state: &AppState) {
+    if state.live_cleanup.lock().unwrap().clear() {
+        notify_live_cleanup(app);
+    }
+}
+
+fn publish_live_cleanup(app: &AppHandle, ticket: &Ticket, preview: Preview) -> bool {
+    let state = app.state::<AppState>();
+    let published = state.live_cleanup.lock().unwrap().publish(ticket, preview);
+    if published {
+        notify_live_cleanup(app);
+    }
+    published
+}
+
+fn spawn_live_cleanup(
+    app: &AppHandle,
+    ticket: Ticket,
+    model: String,
+    raw: String,
+    dictionary: Vec<String>,
+) {
+    if !publish_live_cleanup(app, &ticket, Preview::Pending) {
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let result = tokio::select! {
+            biased;
+            _ = ticket.cancellation.cancelled() => return,
+            result = live_cleanup::clean(&model, &raw, &dictionary) => result,
+        };
+        let preview = match result {
+            Ok(text) => Preview::Ready { text },
+            Err(_) => Preview::Unavailable,
+        };
+        publish_live_cleanup(&app, &ticket, preview);
+    });
 }
 
 #[tauri::command]
@@ -1261,7 +1451,7 @@ fn emit<T: Serialize + Clone>(app: &AppHandle, payload: T) {
     let _ = app.emit("dictation:state", payload);
 }
 fn emit_error(app: &AppHandle, code: &str, message: &str) {
-    show_overlay(app);
+    set_overlay_visible(app, true, None);
     emit(
         app,
         DictationEvent {
@@ -1273,50 +1463,105 @@ fn emit_error(app: &AppHandle, code: &str, message: &str) {
         },
     );
 }
-fn show_overlay(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window("overlay") {
-        let _ = window.show();
-        let _ = window.set_ignore_cursor_events(false);
-        // The HUD is created always-on-top, but on Windows that only sets a Z-order position
-        // once - it isn't a standing guarantee. Another application raising itself topmost, or
-        // simply hiding and re-showing this window, can leave the HUD buried behind other
-        // windows, and the user then can't tell whether recording started or they're talking
-        // into the void. Re-assert it on every show.
-        let _ = window.set_always_on_top(true);
-        raise_to_front(&window);
+fn show_recording_overlay(app: &AppHandle, target: FocusedApp, epoch: u64) {
+    if let Some(caret) = target.caret_bounds() {
+        set_overlay_visible(app, true, Some(caret));
+        return;
     }
+
+    let fallback = target.fallback_anchor();
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let editor = tokio::time::timeout(
+            Duration::from_millis(220),
+            tokio::task::spawn_blocking(move || target.focused_edit_bounds()),
+        )
+        .await;
+        let bounds = match editor {
+            Ok(Ok(bounds)) => bounds.or(fallback),
+            _ => fallback,
+        };
+        let state = app.state::<AppState>();
+        if state.dictation_epoch.load(Ordering::SeqCst) == epoch
+            && (state.audio.is_active() || state.busy.load(Ordering::SeqCst))
+        {
+            set_overlay_visible(&app, true, bounds);
+        }
+    });
 }
 
-/// Forces the window to the front of the topmost band without activating it. `SWP_NOACTIVATE`
-/// matters: the HUD must never steal focus from the application being dictated into, or the
-/// transcript would be inserted into the wrong place.
-fn raise_to_front(window: &tauri::WebviewWindow) {
-    use windows::Win32::Foundation::HWND;
+/// Show and raise the HUD in one non-activating Win32 call. Showing it through the window
+/// abstraction first can activate it on subsequent recordings, before the raise runs.
+fn set_overlay_visible(
+    app: &AppHandle,
+    visible: bool,
+    anchor: Option<windows::Win32::Foundation::RECT>,
+) {
+    use windows::Win32::Foundation::{HWND, POINT, RECT};
+    use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST};
     use windows::Win32::UI::WindowsAndMessaging::{
-        SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+        GetWindowRect, SetWindowPos, HWND_TOPMOST, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+        SWP_NOZORDER, SWP_SHOWWINDOW,
     };
+    let Some(window) = app.get_webview_window("overlay") else { return };
+    if visible {
+        let _ = window.set_ignore_cursor_events(true);
+    }
     let Ok(handle) = window.hwnd() else { return };
     // Tauri hands back an HWND from its own version of the windows crate; rebuilding ours from
     // the raw handle avoids having to keep the two versions in lockstep.
     let hwnd = HWND(handle.0 as _);
-    unsafe {
-        let _ = SetWindowPos(
-            hwnd,
-            HWND_TOPMOST,
-            0,
-            0,
-            0,
-            0,
-            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
-        );
-    }
+    let visibility = if visible { SWP_SHOWWINDOW } else { SWP_HIDEWINDOW | SWP_NOZORDER };
+    let mut flags = SWP_NOSIZE | SWP_NOACTIVATE | visibility;
+    let position = anchor.and_then(|anchor| {
+        let point = POINT { x: anchor.left + (anchor.right - anchor.left) / 2, y: anchor.top };
+        let monitor = unsafe { MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST) };
+        let mut info = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        let mut rect = RECT::default();
+        if !unsafe { GetMonitorInfoW(monitor, &mut info) }.as_bool()
+            || unsafe { GetWindowRect(hwnd, &mut rect) }.is_err()
+        {
+            return None;
+        }
+        Some(overlay_position(anchor, rect.right - rect.left, rect.bottom - rect.top, info.rcWork))
+    });
+    let (x, y) = position.unwrap_or_else(|| {
+        flags |= SWP_NOMOVE;
+        (0, 0)
+    });
+    let _ = unsafe { SetWindowPos(hwnd, HWND_TOPMOST, x, y, 0, 0, flags) };
 }
-fn hide_overlay_later(app: AppHandle, delay: u64) {
+
+fn overlay_position(
+    anchor: windows::Win32::Foundation::RECT,
+    width: i32,
+    height: i32,
+    work: windows::Win32::Foundation::RECT,
+) -> (i32, i32) {
+    const GAP: i32 = 8;
+    let left = work.left + GAP;
+    let right = (work.right - width - GAP).max(left);
+    let top = work.top + GAP;
+    let bottom = (work.bottom - height - GAP).max(top);
+    let below = anchor.bottom + GAP;
+    let y = if below <= bottom { below } else { anchor.top - height - GAP };
+    let x = anchor.left + (anchor.right - anchor.left) / 2 - width / 2;
+    (x.clamp(left, right), y.clamp(top, bottom))
+}
+fn hide_overlay_later(app: AppHandle, delay: u64, epoch: u64) {
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(Duration::from_millis(delay)).await;
-        if let Some(window) = app.get_webview_window("overlay") {
-            let _ = window.hide();
+        let state = app.state::<AppState>();
+        if state.dictation_epoch.load(Ordering::SeqCst) != epoch
+            || state.audio.is_active()
+            || state.busy.load(Ordering::SeqCst)
+        {
+            return;
         }
+        set_overlay_visible(&app, false, None);
         emit(
             &app,
             DictationEvent {
@@ -1445,6 +1690,17 @@ fn correction_terms(original: &str, corrected: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn indicator_stays_near_the_anchor_inside_the_monitor_work_area() {
+        use windows::Win32::Foundation::RECT;
+
+        let work = RECT { left: -1920, top: 0, right: 0, bottom: 1040 };
+        let upper_caret = RECT { left: -900, top: 200, right: -898, bottom: 220 };
+        let bottom_caret = RECT { left: -24, top: 990, right: -22, bottom: 1010 };
+        assert_eq!(super::overlay_position(upper_caret, 430, 110, work), (-1114, 228));
+        assert_eq!(super::overlay_position(bottom_caret, 430, 110, work), (-438, 872));
+    }
+
     use super::*;
 
     #[test]

@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { browserBootstrap } from "./defaults";
-import type { AppSettings, BootstrapData, DictationState, HistoryItem, ProviderManifest, ModelStatus, DownloadProgress, ConnectionCheck, LocalModel } from "./types";
+import type { AppSettings, BootstrapData, DictationState, HistoryItem, ProviderManifest, ModelStatus, DownloadProgress, ConnectionCheck, LocalModel, LiveCleanupState } from "./types";
 
 export const isTauri = () => "__TAURI_INTERNALS__" in window;
 
@@ -119,6 +119,14 @@ export async function openPermissions(kind: "microphone"): Promise<void> {
 export async function listenDictation(handler: (state: DictationState) => void): Promise<UnlistenFn> {
   if (!isTauri()) return () => undefined;
   return listen<DictationState>("dictation:state", (event) => handler(event.payload));
+}
+
+export async function getLiveCleanup(): Promise<LiveCleanupState | null> {
+  return isTauri() ? invoke("get_live_cleanup") : null;
+}
+
+export async function listenLiveCleanup(handler: () => void): Promise<UnlistenFn> {
+  return isTauri() ? listen("live-cleanup-state", handler, { target: "main" }) : () => undefined;
 }
 
 export async function listenSettingsNavigation(handler: () => void): Promise<UnlistenFn> {

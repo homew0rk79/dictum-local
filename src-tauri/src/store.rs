@@ -43,6 +43,26 @@ pub struct RealtimeSettings {
     pub model: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct LiveCleanupSettings {
+    pub enabled: bool,
+    pub paste_at_end: bool,
+    pub inline_draft: bool,
+    pub model: String,
+}
+
+impl Default for LiveCleanupSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            paste_at_end: false,
+            inline_draft: false,
+            model: "qwen3:4b".into(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncSettings {
@@ -76,6 +96,7 @@ pub struct AppSettings {
     pub fallback_provider: Option<String>,
     pub allow_cloud_fallback: bool,
     pub realtime: RealtimeSettings,
+    pub live_cleanup: LiveCleanupSettings,
     pub sync: SyncSettings,
 }
 
@@ -122,6 +143,7 @@ impl Default for AppSettings {
                 provider: "mistral".into(),
                 model: "voxtral-mini-transcribe-realtime-2602".into(),
             },
+            live_cleanup: LiveCleanupSettings::default(),
             sync: SyncSettings {
                 enabled: false,
                 endpoint: String::new(),
@@ -767,6 +789,7 @@ mod tests {
         old["model"] = serde_json::json!("voxtral-mini-latest");
         old.as_object_mut().unwrap().remove("setupVerified");
         old.as_object_mut().unwrap().remove("uiLanguage");
+        old.as_object_mut().unwrap().remove("liveCleanup");
         old["formatting"]
             .as_object_mut()
             .unwrap()
@@ -781,6 +804,7 @@ mod tests {
             .unwrap();
         let settings = store.settings().unwrap();
         assert_eq!(settings.provider, "mistral");
+        assert_eq!(settings.live_cleanup, LiveCleanupSettings::default());
         assert_eq!(settings.formatting.provider.as_deref(), Some("mistral"));
         assert!(settings.setup_verified);
         store

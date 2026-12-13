@@ -6,6 +6,7 @@ import { checkHotkey, getHistory, saveSettings, startRecording, stopRecording, l
 import { displayShortcut, friendlyShortcutError, shortcutFromKeyEvent } from "../lib/hotkey";
 import type { AppSettings, DictationState, HistoryItem, ProviderManifest } from "../lib/types";
 import { Card, Pill } from "../components/Ui";
+import LiveCleanupPreview from "../components/LiveCleanupPreview";
 
 export default function Home({ settings, providers, onSaved }: { settings: AppSettings; providers: ProviderManifest[]; onSaved: () => Promise<void> }) {
   const { locale, t } = useI18n();
@@ -17,6 +18,8 @@ export default function Home({ settings, providers, onSaved }: { settings: AppSe
   useEffect(() => { void getHistory().then((items) => setLatest(items[0])); let off: (() => void) | undefined; listenDictation((next) => { setState(next); if (next.phase === "result") void getHistory().then((items) => setLatest(items[0])); }).then((fn) => off = fn); return () => off?.(); }, []);
   const activeProvider = providers.find(p => p.id === (settings.realtime.enabled ? settings.realtime.provider : settings.provider));
   const local = onDevice(activeProvider, settings.providerEndpoints[activeProvider?.id ?? ""] ?? (activeProvider?.id === "local" ? settings.localEndpoint : undefined));
+  const showCleanupPreview = settings.realtime.enabled && settings.realtime.provider === "offline" && settings.liveCleanup.enabled;
+  const smartPolish = !settings.realtime.enabled && settings.formatting.enabled;
   const active = state.phase === "listening";
   const hotkey = settings.hotkey.combo.replace("CommandOrControl", "Ctrl").replaceAll("+", " + ");
   const doubleTap = settings.hotkey.mode === "doubleTap";
@@ -57,8 +60,9 @@ export default function Home({ settings, providers, onSaved }: { settings: AppSe
       {active ? <div className="big-wave">{Array.from({ length: 24 }, (_, i) => <i key={i} style={{ animationDelay: `${i * -45}ms` }} />)}</div> : null}
     </Card>
     {actionError ? <p role="alert" className="field-error">{actionError}</p> : null}
+    {showCleanupPreview ? <LiveCleanupPreview /> : null}
     <div className="metric-grid">
-      <Card><div className="metric-icon green"><Sparkles size={19} /></div><span>{t("Formatting", "Nettoyage")}</span><strong>{settings.formatting.enabled ? t("Smart polish on", "Nettoyage IA activé") : t("Raw transcript", "Transcription brute")}</strong></Card>
+      <Card><div className="metric-icon green"><Sparkles size={19} /></div><span>{t("Formatting", "Nettoyage")}</span><strong>{showCleanupPreview && settings.liveCleanup.pasteAtEnd ? t("Paste polished text", "Insérer le texte corrigé") : showCleanupPreview ? t("Local cleanup preview", "Aperçu du nettoyage local") : smartPolish ? t("Smart polish on", "Nettoyage IA activé") : t("Raw transcript", "Transcription brute")}</strong></Card>
       <Card><div className="metric-icon orange"><AudioLines size={19} /></div><span>{t("Provider", "Fournisseur")}</span><strong>{activeProvider?.name ?? settings.provider}</strong></Card>
       <Card><div className="metric-icon violet"><ShieldCheck size={19} /></div><span>{t("Privacy", "Confidentialité")}</span><strong>{local ? t("Local audio", "Audio local") : t("Online audio", "Audio en ligne")}</strong></Card>
     </div>

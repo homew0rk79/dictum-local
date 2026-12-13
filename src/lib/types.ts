@@ -35,6 +35,7 @@ export interface AppSettings {
   fallbackProvider: ProviderId | null;
   allowCloudFallback: boolean;
   realtime: { enabled: boolean; provider: ProviderId; model: string };
+  liveCleanup: { enabled: boolean; pasteAtEnd: boolean; inlineDraft: boolean; model: string };
   sync: { enabled: boolean; endpoint: string; username: string };
 }
 
@@ -105,8 +106,15 @@ export interface BootstrapData {
 
 export type DictationPhase = "idle" | "listening" | "transcribing" | "formatting" | "result" | "error" | "cancelled";
 
+export interface LiveCleanupState {
+  status: "pending" | "ready" | "unpasted" | "original" | "unavailable";
+  text?: string;
+  inserted?: boolean;
+}
+
 export interface DictationState {
   phase: DictationPhase;
+  recordingStarted?: boolean;
   level?: number;
   message?: string;
   text?: string;

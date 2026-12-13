@@ -135,17 +135,47 @@ export default function Settings({ initial, providers, devices, apiKeyHints, onS
             <span className="mode-icon"><Zap size={18} /></span>
             <strong>Live</strong>
             <p>{t("Words appear as you speak them, straight where you're typing.", "Les mots apparaissent pendant que vous parlez, là où se trouve votre curseur.")}</p>
-            <ul><li>{t("No AI formatting or snippets", "Sans nettoyage IA ni extraits vocaux")}</li><li>{t("Needs a shortcut you don't hold down", "Nécessite un raccourci sans maintien des touches")}</li><li>{t("No length limit on long dictations", "Permet les longues dictées")}</li></ul>
+            <ul><li>{t("Optional cleanup preview with local dictation", "Aperçu facultatif du texte nettoyé avec la dictée locale")}</li><li>{t("Needs a shortcut you don't hold down", "Nécessite un raccourci sans maintien des touches")}</li><li>{t("No length limit on long dictations", "Permet les longues dictées")}</li></ul>
           </button>
         </div>
         {modeNotice ? <p className="mode-notice"><Zap size={14} />{modeNotice}</p> : null}
 
         {live
-          ? <div className="nested-settings form-grid">
-              <Field label={t("Live service", "Service temps réel")}><Select value={settings.realtime.provider} onChange={(e) => { const id = e.target.value; const next = realtimeProviders.find((item) => item.id === id); patch("realtime", { ...settings.realtime, provider: id, model: liveModels(next)[0]?.id || settings.realtime.model }); }}>{realtimeProviders.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</Select></Field>
-              {modelField(t("Live model", "Modèle temps réel"), settings.realtime.model, liveModels(realtimeProviders.find((item) => item.id === settings.realtime.provider)).map(m => m.id), (model) => patch("realtime", { ...settings.realtime, model }))}
-              <LiveConnection settings={settings} provider={realtimeProviders.find(p => p.id === settings.realtime.provider)} apiKeyHints={apiKeyHints} onChange={next => { setSettings(next); setDirty(true); }} />
-            </div>
+          ? <>
+              <div className="nested-settings form-grid">
+                <Field label={t("Live service", "Service temps réel")}><Select value={settings.realtime.provider} onChange={(e) => { const id = e.target.value; const next = realtimeProviders.find((item) => item.id === id); patch("realtime", { ...settings.realtime, provider: id, model: liveModels(next)[0]?.id || settings.realtime.model }); }}>{realtimeProviders.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</Select></Field>
+                {modelField(t("Live model", "Modèle temps réel"), settings.realtime.model, liveModels(realtimeProviders.find((item) => item.id === settings.realtime.provider)).map(m => m.id), (model) => patch("realtime", { ...settings.realtime, model }))}
+                <LiveConnection settings={settings} provider={realtimeProviders.find(p => p.id === settings.realtime.provider)} apiKeyHints={apiKeyHints} onChange={next => { setSettings(next); setDirty(true); }} />
+              </div>
+              {settings.realtime.provider === "offline" ? <>
+                <Toggle
+                  checked={settings.liveCleanup.enabled}
+                  onChange={(enabled) => patch("liveCleanup", { ...settings.liveCleanup, enabled })}
+                  label={t("Clean up dictation locally", "Corriger la dictée localement")}
+                  description={t("Correct the transcript on this computer when you stop speaking.", "Corriger le texte sur cet ordinateur à la fin de la dictée.")}
+                />
+                {settings.liveCleanup.enabled ? <div className="nested-settings">
+                  <Toggle
+                    checked={settings.liveCleanup.pasteAtEnd}
+                    onChange={(pasteAtEnd) => patch("liveCleanup", { ...settings.liveCleanup, pasteAtEnd })}
+                    label={t("Paste polished text when I stop", "Insérer le texte corrigé à la fin")}
+                    description={t("Keep the cursor in the same field until the corrected text appears.", "Gardez le curseur dans le même champ jusqu’à l’insertion du texte corrigé.")}
+                  />
+                  {settings.liveCleanup.pasteAtEnd ? <Toggle
+                    checked={settings.liveCleanup.inlineDraft}
+                    onChange={(inlineDraft) => patch("liveCleanup", { ...settings.liveCleanup, inlineDraft })}
+                    label={t("Type the draft as I speak", "Écrire le brouillon pendant la dictée")}
+                    description={t("Replace the draft after dictation when the editor can verify it. Otherwise, copy the correction from Dictum.", "Remplacer le brouillon quand l’éditeur permet de le vérifier. Sinon, copiez le texte corrigé depuis Dictum.")}
+                  /> : null}
+                  <Field
+                    label={t("Local Ollama model", "Modèle Ollama local")}
+                    hint={t("Install or update Ollama, disable its cloud features, and download this model. No API key is needed.", "Installez ou mettez à jour Ollama, désactivez ses fonctions cloud et téléchargez ce modèle. Aucune clé API n’est requise.")}
+                  >
+                    <Input value={settings.liveCleanup.model} onChange={(event) => patch("liveCleanup", { ...settings.liveCleanup, model: event.target.value })} />
+                  </Field>
+                </div> : null}
+              </> : null}
+            </>
           : <>
               <Toggle disabled={settings.provider === "offline" && !settings.formatting.provider} checked={settings.formatting.enabled} onChange={(enabled) => patch("formatting", { ...settings.formatting, enabled })} label={t("Clean up my text with AI", "Nettoyer mon texte avec l’IA")} description={t("Remove hesitations, fix grammar, and match the tone of the app you're writing in.", "Retirer les hésitations, corriger la grammaire et adapter le ton à votre application.")} />
               <div className="nested-settings">
