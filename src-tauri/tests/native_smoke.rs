@@ -34,6 +34,7 @@ async fn native_batch_engines_and_preloaded_streaming_engine_transcribe_real_aud
             biasing: Vec::new(),
             zero_retention: true,
             cancellation: CancellationToken::new(),
+            intonation_questions: true,
         };
         native::prepare(root.clone(), id.into()).await.unwrap();
         let service = create_provider(provider.clone(), None, None, root.clone());
@@ -98,6 +99,7 @@ async fn native_batch_engines_and_preloaded_streaming_engine_transcribe_real_aud
         biasing: Vec::new(),
         zero_retention: true,
         cancellation: CancellationToken::new(),
+        intonation_questions: true,
     };
     let mut live = RealtimeSession::connect_extended(
         "",

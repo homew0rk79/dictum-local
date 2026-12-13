@@ -34,7 +34,7 @@ export interface AppSettings {
   zeroRetention: boolean;
   fallbackProvider: ProviderId | null;
   allowCloudFallback: boolean;
-  realtime: { enabled: boolean; provider: ProviderId; model: string };
+  realtime: { enabled: boolean; provider: ProviderId; model: string; intonationQuestions: boolean };
   liveCleanup: { enabled: boolean; pasteAtEnd: boolean; inlineDraft: boolean; model: string };
   sync: { enabled: boolean; endpoint: string; username: string };
 }

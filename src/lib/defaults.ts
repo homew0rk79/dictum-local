@@ -30,7 +30,7 @@ export const defaultSettings: AppSettings = {
   zeroRetention: true,
   fallbackProvider: null,
   allowCloudFallback: false,
-  realtime: { enabled: false, provider: "offline", model: "nemotron-streaming" },
+  realtime: { enabled: false, provider: "offline", model: "nemotron-streaming", intonationQuestions: true },
   liveCleanup: { enabled: false, pasteAtEnd: false, inlineDraft: false, model: "qwen3:4b-instruct-2507-q4_K_M" },
   sync: { enabled: false, endpoint: "", username: "" },
 };

@@ -51,7 +51,7 @@ export default function ConnectionPanel({ settings, providers, apiKeyHints, onCh
     const p = catalog.find(p => p.id === "offline"); if (!p) return;
     const next = chooseProvider(settings, p), live = p.modelInfo?.some(m => m.id === id && m.live);
     verified.current = `offline:${live ? next.model : id}:${settings.providerEndpoints.offline ?? ""}`;
-    onChange({ ...next, model: live ? next.model : id, realtime: live ? { enabled: true, provider: "offline", model: id } : next.realtime, hotkey: live ? { ...next.hotkey, mode: "toggle" } : next.hotkey });
+    onChange({ ...next, model: live ? next.model : id, realtime: live ? { ...next.realtime, enabled: true, provider: "offline", model: id } : next.realtime, hotkey: live ? { ...next.hotkey, mode: "toggle" } : next.hotkey });
     onConnected?.(true); setStatus(t("Local model ready.", "Modèle local prêt."));
   };
   const selectedLocal = settings.realtime.enabled && settings.realtime.provider === "offline" ? settings.realtime.model : settings.model;

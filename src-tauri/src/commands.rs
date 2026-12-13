@@ -483,15 +483,19 @@ pub fn start(app: &AppHandle, state: &AppState, command_mode: bool) -> Result<()
     // hold-to-talk the held Ctrl/Shift turn every character we type into a shortcut. There,
     // fall back to previewing in the HUD and inserting once at the end (which also keeps AI
     // formatting, unavailable on the live path).
-    let paste_polished = !command_mode
-        && settings.realtime.enabled
-        && settings.realtime.provider == "offline"
-        && settings.live_cleanup.enabled
-        && settings.live_cleanup.paste_at_end;
+    let paste_polished = should_paste_polished(
+        command_mode,
+        settings.realtime.enabled,
+        &settings.realtime.provider,
+        &settings.provider,
+        settings.live_cleanup.enabled && settings.live_cleanup.paste_at_end,
+    );
     state
         .paste_polished_at_end
         .store(paste_polished, Ordering::SeqCst);
+    // Batch Whisper has no live stream: nothing is typed until the polished text is inserted.
     let live_typing = !command_mode
+        && settings.realtime.enabled
         && settings.hotkey.mode != "hold"
         && (!paste_polished || settings.live_cleanup.inline_draft);
     state
@@ -676,6 +680,7 @@ async fn process_capture(
         biasing: dictionary.clone(),
         zero_retention: settings.zero_retention,
         cancellation: cancellation.clone(),
+        intonation_questions: settings.realtime.intonation_questions,
     };
     if settings.realtime.enabled {
         // Wait for the realtime session to signal it's done (final transcript, error, or
@@ -846,10 +851,19 @@ async fn process_capture(
             _ = cleanup_ticket.cancellation.cancelled() => return Err(TranscribeError::Cancelled.into()),
             result = live_cleanup::clean(&settings.live_cleanup.model, &raw, &dictionary) => result,
         };
-        let (text, polished) = match result {
-            Ok(text) => (text, true),
-            Err(_) => (raw.clone(), false),
+        // The model never leaves the dictation raw: when it fails, or none of its sentences is
+        // trusted, the text still gets capitals and punctuation deterministically.
+        let (cleanup, failure) = match result {
+            Ok(cleanup) => (cleanup, None),
+            Err(error) => (
+                format::finalize_without_model(&raw, &dictionary),
+                Some(live_cleanup::failure_code(&error)),
+            ),
         };
+        let polished = cleanup.polished();
+        let (units_total, units_polished) = (cleanup.units_total, cleanup.units_polished);
+        let reject_reason = failure.or(cleanup.reason).unwrap_or("none");
+        let text = cleanup.text;
         let cleanup_ms = cleanup_started.elapsed().as_millis();
         let modifiers_released = tokio::select! {
             biased;
@@ -887,7 +901,7 @@ async fn process_capture(
         };
         if std::env::var_os("DICTUM_LOCAL_TIMINGS").is_some() {
             eprintln!(
-                "local dictation: realtime={used_realtime} recognize_ms={} cleanup_ms={cleanup_ms} polished={polished} target_focused={target_focused} modifiers_released={modifiers_released} inserted={inserted}",
+                "local dictation: realtime={used_realtime} recognize_ms={} cleanup_ms={cleanup_ms} polished={polished} units_total={units_total} units_polished={units_polished} reject_reason={reject_reason} target_focused={target_focused} modifiers_released={modifiers_released} inserted={inserted}",
                 cleanup_started.duration_since(started).as_millis(),
             );
         }
@@ -1053,6 +1067,23 @@ async fn process_capture(
     Ok(final_text)
 }
 
+/// The local Ollama polish runs for on-device dictation only: live (realtime provider "offline")
+/// or batch (realtime off, local batch provider "offline"). Never for cloud providers.
+fn should_paste_polished(
+    command_mode: bool,
+    realtime_enabled: bool,
+    realtime_provider: &str,
+    batch_provider: &str,
+    cleanup_at_end: bool,
+) -> bool {
+    let local = if realtime_enabled {
+        realtime_provider == "offline"
+    } else {
+        batch_provider == "offline"
+    };
+    !command_mode && local && cleanup_at_end
+}
+
 fn combine_transcript_parts(parts: &[String]) -> String {
     parts
         .iter()
@@ -1154,6 +1185,7 @@ async fn run_realtime(
             .collect(),
         zero_retention: initial_settings.zero_retention,
         cancellation: cancellation.clone(),
+        intonation_questions: initial_settings.realtime.intonation_questions,
     };
     let model_dir = app.state::<AppState>().store.model_dir();
     let mut transcript = String::new();
@@ -1370,7 +1402,7 @@ fn spawn_live_cleanup(
             result = live_cleanup::clean(&model, &raw, &dictionary) => result,
         };
         let preview = match result {
-            Ok(text) => Preview::Ready { text },
+            Ok(cleanup) => Preview::Ready { text: cleanup.text },
             Err(_) => Preview::Unavailable,
         };
         publish_live_cleanup(&app, &ticket, preview);
@@ -1724,6 +1756,32 @@ fn correction_terms(original: &str, corrected: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    use super::should_paste_polished;
+
+    #[test]
+    fn polish_covers_local_live_and_local_batch_only() {
+        // live local, batch local
+        assert!(should_paste_polished(
+            false, true, "offline", "openai", true
+        ));
+        assert!(should_paste_polished(
+            false, false, "offline", "offline", true
+        ));
+        // cloud batch / cloud live, command mode, polish off
+        assert!(!should_paste_polished(
+            false, false, "offline", "openai", true
+        ));
+        assert!(!should_paste_polished(
+            false, true, "deepgram", "offline", true
+        ));
+        assert!(!should_paste_polished(
+            true, false, "offline", "offline", true
+        ));
+        assert!(!should_paste_polished(
+            false, false, "offline", "offline", false
+        ));
+    }
+
     #[test]
     fn indicator_stays_near_the_anchor_inside_the_monitor_work_area() {
         use windows::Win32::Foundation::RECT;

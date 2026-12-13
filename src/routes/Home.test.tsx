@@ -24,7 +24,7 @@ function home(on: boolean, provider = "offline") {
     ...defaultSettings,
     uiLanguage: "en",
     setupVerified: true,
-    realtime: { enabled: true, provider, model: "nemotron-streaming" },
+    realtime: { enabled: true, provider, model: "nemotron-streaming", intonationQuestions: true },
     liveCleanup: { ...defaultSettings.liveCleanup, enabled: on },
   };
   return <Home settings={settings} providers={[]} onSaved={async () => undefined} />;
