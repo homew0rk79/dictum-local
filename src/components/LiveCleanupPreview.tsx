@@ -69,7 +69,7 @@ export default function LiveCleanupPreview() {
       </Button> : null}
     </div>
     {preview.status === "unpasted" ? <p className="field-help" role="status">
-      {t("The corrected text is ready to copy. It could not be pasted into the original field.", "Le texte corrigé est prêt à copier. Il n’a pas pu être inséré dans le champ d’origine.")}
+      {t("The corrected text could not be pasted into the original field, so it was copied to the clipboard. Paste it with Ctrl+V.", "Le texte corrigé n’a pas pu être inséré dans le champ d’origine : il a été copié dans le presse-papiers. Collez-le avec Ctrl+V.")}
     </p> : null}
     {preview.status === "original" ? <p className="field-help" role="status">
       {preview.inserted

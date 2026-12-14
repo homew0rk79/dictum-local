@@ -613,12 +613,13 @@ pub async fn stop_pipeline(app: AppHandle) -> Result<()> {
                 DictationEvent {
                     phase: "result",
                     level: None,
-                    message: ready_to_copy.then_some("Text ready to copy in Dictum"),
+                    message: ready_to_copy.then_some("Text copied. Paste it with Ctrl+V"),
                     text: Some(text),
                     error_code: None,
                 },
             );
-            hide_overlay_later(app.clone(), 1500, epoch);
+            let linger_ms = if ready_to_copy { 4000 } else { 1500 };
+            hide_overlay_later(app.clone(), linger_ms, epoch);
         }
         Err(error)
             if error
@@ -918,6 +919,10 @@ async fn process_capture(
         publish_live_cleanup(app, &cleanup_ticket, preview);
         if inserted {
             keep_inserted(&text)?;
+        } else if !text.is_empty() {
+            // The user switched windows while we were processing: never type into whatever
+            // has focus now, but leave the text on the clipboard so Ctrl+V recovers it.
+            let _ = inject::copy(&text);
         }
         return Ok(text);
     }
