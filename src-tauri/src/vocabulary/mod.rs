@@ -1,8 +1,10 @@
 mod matcher;
 mod normalize;
+mod validate;
 
 pub use matcher::apply;
 pub use normalize::normalize;
+pub use validate::{validate, Draft, VocabError};
 
 #[derive(Debug, Default, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
