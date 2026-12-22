@@ -17,12 +17,12 @@ Esquema de ajustes v2: forzar offline, garantizar un modelo local válido y no r
 
 ### Requirement: Usuario legacy en la nube
 
-Para esquema < 2 el sistema MUST fijar `provider`="offline" y `realtime.provider`="offline"; si `model` no está en el catálogo local MUST usar `parakeet-v3` si está instalado, si no `whisper-base`; si `realtime.model` es inválido MUST usar `nemotron-streaming`. MUST mantener `onboardingComplete` y `setupVerified`, `hotkey` y `inlineDraft`.
+El sistema MUST ignorar los campos heredados de proveedores, formateo alojado y modo comando. Si `model` no está en el catálogo local, MUST elegir `parakeet-v3` si está instalado, otro modelo batch instalado o `whisper-base` si no hay ninguno. Si `realtime.model` es inválido, MUST usar `nemotron-streaming`. MUST mantener `onboardingComplete`, `setupVerified`, `hotkey` e `inlineDraft`.
 
 #### Scenario: Configurado en la nube
 - GIVEN config.json con provider "openai", model "gpt-4o-transcribe", realtime.provider "mistral", onboardingComplete=true
 - WHEN se cargan los ajustes
-- THEN provider="offline", model es un modelo local válido, realtime.provider="offline"
+- THEN `model` y `realtime.model` son selecciones locales válidas y los campos de proveedor se ignoran
 - AND onboardingComplete sigue true y no se muestra el onboarding
 
 #### Scenario: Modelo local no instalado

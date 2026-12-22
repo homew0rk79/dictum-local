@@ -87,16 +87,17 @@ Archivos: `src-tauri/src/settings_migration.rs`, `store.rs`, `tests/fixtures/leg
 
 ## d1 — `chore/remove-cloud-stt` (base: c; ~1,500, dividir o `size:exception`)
 
-Archivos: borrar `transcribe/{generic,vendors,aws}.rs`, `keychain.rs`, `catalog/providers.json`; reducir `realtime.rs`, `live_vendors.rs` (solo `native()` + prosodia); `run_realtime` nativo único. Tests: `-TestRust`.
-- [ ] d1.1 Test RED: sin tráfico externo (spec "Sin tráfico externo"); luego borrar y compilar-vía-tests.
-- [ ] d1.2 Retirar providers/keychain de `store.rs` y comandos asociados.
+Archivos: STT, proveedores, IPC, ajustes y `dictum-cli`. Live conserva una sola sesión Nemotron con prosodia. Tests: `-TestRust`, todos los destinos Rust y `npm test`.
+- [x] d1.1 Quitar STT HTTP/WebSocket y verificar que se ignora el endpoint heredado (spec «Sin tráfico externo»).
+- [x] d1.2 Retirar proveedores, catálogo, keychain, campos de nube y comandos asociados. Conservar la lectura de ajustes heredados.
+- [x] d1.3 Retirar el formateador alojado, tono por app, modo comando, atajo y `last_inserted`. Verificar la salida batch con vocabulario y snippets.
+- [x] d1.4 Limitar la CLI a `models list/download/import` y `transcribe <wav>` nativo. Podar las dependencias de STT y claves sin consumidores.
 
 ## d2 — `chore/remove-legacy` (base: d1; ~2,000, dividir o `size:exception`)
 
-Archivos: `sync.rs`, `format.rs`, `hotkey.rs`, `AppState`, `store.rs` (historial/snippets/campos muertos; mantener tablas), `Cargo.toml`, `dictum-cli`, `tests/cli.rs`. Tests: `-TestRust`.
-- [ ] d2.1 Borrar sync, modo comando, `last_inserted`, `format_text`/`build_system_prompt`/`infer_tone`/`FormatIntent`/`expand_snippets`. Spec "Funciones eliminadas".
-- [ ] d2.2 CLI: solo `models list/download/import` y `transcribe <wav>` vía `NativeProvider`. Specs "Transcribir WAV", "Comando retirado".
-- [ ] d2.3 Quitar deps (tokio-tungstenite, hmac, crc32fast, aes-gcm, argon2, keyring, rand; verificar base64/url; feature `multipart`).
+Archivos: `sync.rs`, `format.rs`, `store.rs` (historial/snippets/campos muertos, con tablas preservadas) y `Cargo.toml`. Tests: `-TestRust`.
+- [ ] d2.1 Retirar sync, historial, snippets y `expand_snippets`. Spec «Funciones eliminadas».
+- [ ] d2.3 Quitar las dependencias de sync que queden sin consumidores (`aes-gcm`, `argon2`, `rand`, `base64`, `url`).
 
 ## e — `docs/local-prisma-revamp` (base: d2; ~100)
 

@@ -59,8 +59,8 @@ export function ModelsScreen({ settings, onSelected }: { settings: AppSettings; 
     }
   }
 
-  const selected = [settings.provider === "offline" ? settings.model : "",
-    settings.realtime.enabled && settings.realtime.provider === "offline" ? settings.realtime.model : ""].filter(Boolean);
+  const selected = [settings.model];
+  if (settings.realtime.enabled) selected.push(settings.realtime.model);
   const missing = rows && selected.filter(id => !rows.some(row => row.model.id === id && row.installed)).join(",");
   return <section className="page prisma-models">
     <h1>{t("nav.models")}</h1>

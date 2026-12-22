@@ -4,6 +4,8 @@
   "model": "openai/gpt-4o-transcribe",
   "fallbackProvider": "groq",
   "allowCloudFallback": true,
+  "formatting": { "provider": "openrouter", "enabled": true, "model": "mistralai/ministral-8b", "removeFillers": true, "fixGrammar": true, "tone": "auto" },
+  "commandHotkey": "CommandOrControl+Shift+Period",
   "realtime": { "provider": "mistral", "model": "voxtral-mini-transcribe-realtime-2602" },
   "uiLanguage": "fr",
   "onboardingComplete": true,

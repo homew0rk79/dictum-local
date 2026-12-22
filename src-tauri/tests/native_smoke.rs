@@ -1,10 +1,9 @@
 //! Opt-in ABI/inference regression test; normal CI never downloads model weights.
 use dictum_lib::{
     audio::AudioChunk,
-    store::builtin_providers,
     transcribe::{
-        create_provider, native,
-        realtime::{RealtimeDialect, RealtimeEvent, RealtimeSession},
+        native::{self, NativeProvider},
+        realtime::{RealtimeEvent, RealtimeSession},
         TranscribeOpts,
     },
 };
@@ -18,10 +17,7 @@ async fn native_batch_engines_and_preloaded_streaming_engine_transcribe_real_aud
     let bytes =
         std::fs::read(std::env::var_os("DICTUM_SMOKE_WAV").expect("public JFK WAV fixture"))
             .unwrap();
-    let provider = builtin_providers()
-        .into_iter()
-        .find(|p| p.id == "offline")
-        .unwrap();
+    let service = NativeProvider::new(root.clone());
     for id in [
         "whisper-tiny",
         "moonshine-tiny",
@@ -32,12 +28,10 @@ async fn native_batch_engines_and_preloaded_streaming_engine_transcribe_real_aud
             model: id.into(),
             language: Some("en".into()),
             biasing: Vec::new(),
-            zero_retention: true,
             cancellation: CancellationToken::new(),
             intonation_questions: true,
         };
         native::prepare(root.clone(), id.into()).await.unwrap();
-        let service = create_provider(provider.clone(), None, None, root.clone());
         let result = tokio::time::timeout(
             Duration::from_secs(60),
             service.transcribe(
@@ -97,20 +91,10 @@ async fn native_batch_engines_and_preloaded_streaming_engine_transcribe_real_aud
         model: "nemotron-streaming".into(),
         language: Some("en".into()),
         biasing: Vec::new(),
-        zero_retention: true,
         cancellation: CancellationToken::new(),
         intonation_questions: true,
     };
-    let mut live = RealtimeSession::connect_extended(
-        "",
-        &opts.model,
-        None,
-        RealtimeDialect::Native,
-        &opts,
-        &root,
-    )
-    .await
-    .unwrap();
+    let mut live = RealtimeSession::native(&opts, &root).unwrap();
     let audio: Vec<i16> = native::decode_wav(&bytes)
         .unwrap()
         .into_iter()

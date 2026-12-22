@@ -8,7 +8,6 @@ pub mod focus;
 pub mod format;
 pub mod hotkey;
 pub mod inject;
-pub mod keychain;
 mod live_cleanup;
 mod model_commands;
 mod settings_migration;
@@ -68,12 +67,10 @@ pub fn run() {
             let _ = hotkey::register(app.handle(), &settings);
             // Load the local model at startup so the first dictation does not pay for it.
             let local_model = if settings.realtime.enabled {
-                (settings.realtime.provider == "offline"
-                    && settings.live_cleanup.enabled
-                    && settings.live_cleanup.paste_at_end)
+                (settings.live_cleanup.enabled && settings.live_cleanup.paste_at_end)
                     .then(|| settings.realtime.model.clone())
             } else {
-                (settings.provider == "offline").then(|| settings.model.clone())
+                Some(settings.model.clone())
             };
             if let Some(model) = local_model {
                 let root = app.state::<AppState>().store.model_dir();
@@ -105,15 +102,12 @@ pub fn run() {
             commands::import_local_model,
             commands::local_hardware,
             commands::save_settings,
-            commands::save_api_key,
-            commands::validate_api_key,
             model_commands::select_model,
             live_cleanup::check_ollama,
             commands::list_local_models,
             commands::download_local_model,
             commands::pause_local_model,
             commands::delete_local_model,
-            commands::refresh_provider_catalog,
             commands::set_autostart,
             commands::start_mic_test,
             commands::stop_mic_test,
@@ -136,7 +130,6 @@ pub fn run() {
             commands::learn_correction,
             commands::save_snippet,
             commands::remove_snippet,
-            commands::save_provider,
             commands::run_sync,
             commands::open_permissions
         ])

@@ -4,9 +4,8 @@ use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use dictum_lib::{
     audio::AudioChunk,
-    keychain,
     store::Store,
-    transcribe::{create_provider, TranscribeOpts},
+    transcribe::{native::NativeProvider, TranscribeOpts},
 };
 
 #[derive(Parser)]
@@ -27,17 +26,10 @@ enum Command {
         #[arg(required = true)]
         files: Vec<PathBuf>,
         #[arg(long)]
-        provider: Option<String>,
-        #[arg(long)]
         model: Option<String>,
         #[arg(long)]
         language: Option<String>,
-        /// Override the provider base URL (especially useful for local vLLM).
-        #[arg(long)]
-        endpoint: Option<String>,
     },
-    /// Print the local SQLite path (never contains API keys).
-    ConfigPath,
     /// Manage models downloaded for on-device dictation.
     Models {
         #[command(subcommand)]
@@ -49,7 +41,6 @@ enum Command {
 enum ModelAction {
     List,
     Download { id: String },
-    Remove { id: String },
     Import { id: String, file: PathBuf },
 }
 
@@ -82,7 +73,6 @@ async fn main() -> Result<()> {
                         })
                         .await?
                 }
-                ModelAction::Remove { id } => manager.delete(&id)?,
                 ModelAction::Import { id, file } => {
                     manager
                         .import(&id, file, |p| {
@@ -92,52 +82,23 @@ async fn main() -> Result<()> {
                 }
             }
         }
-        Command::ConfigPath => println!("{}", store.path().display()),
         Command::Transcribe {
             files,
-            provider,
             model,
             language,
-            endpoint,
         } => {
             let settings = store.settings()?;
-            let provider_id = provider.unwrap_or(settings.provider.clone());
-            let mut manifest = store.provider(&provider_id)?.effective(&settings);
-            if let Some(endpoint) = &endpoint {
-                manifest.base_url = endpoint.clone();
-            }
-            let env_name = format!("{}_API_KEY", provider_id.to_ascii_uppercase());
-            let key = std::env::var(&env_name)
-                .ok()
-                .or(keychain::get(&provider_id)?);
-            let service = create_provider(manifest, key, None, store.model_dir());
+            let service = NativeProvider::new(store.model_dir());
             let options = TranscribeOpts {
-                model: model.unwrap_or_else(|| {
-                    if provider_id == settings.provider {
-                        settings.model.clone()
-                    } else {
-                        settings
-                            .provider_models
-                            .get(&provider_id)
-                            .cloned()
-                            .unwrap_or_else(|| {
-                                store
-                                    .provider(&provider_id)
-                                    .ok()
-                                    .and_then(|p| p.models.into_iter().next())
-                                    .unwrap_or_default()
-                            })
-                    }
-                }),
+                model: model.unwrap_or(settings.model),
                 language: language
                     .or_else(|| (settings.language != "auto").then_some(settings.language)),
                 biasing: store.dictionary()?.into_iter().map(|d| d.term).collect(),
-                zero_retention: settings.zero_retention,
                 cancellation: tokio_util::sync::CancellationToken::new(),
                 intonation_questions: settings.realtime.intonation_questions,
             };
-            let live_local = provider_id == "offline"
-                && dictum_lib::transcribe::native::model(&options.model).is_ok_and(|m| m.live);
+            let live_local =
+                dictum_lib::transcribe::native::model(&options.model).is_ok_and(|m| m.live);
             let many = files.len() > 1;
             for file in files {
                 let bytes = tokio::fs::read(&file)
@@ -186,22 +147,14 @@ async fn transcribe_local_live(
 ) -> Result<dictum_lib::transcribe::Transcript> {
     use dictum_lib::transcribe::{
         native::decode_wav,
-        realtime::{RealtimeDialect, RealtimeEvent, RealtimeSession},
+        realtime::{RealtimeEvent, RealtimeSession},
         Transcript,
     };
     let samples: Vec<i16> = decode_wav(bytes)?
         .into_iter()
         .map(|s| (s * 32768.0) as i16)
         .collect();
-    let mut session = RealtimeSession::connect_extended(
-        "",
-        &options.model,
-        None,
-        RealtimeDialect::Native,
-        options,
-        root,
-    )
-    .await?;
+    let mut session = RealtimeSession::native(options, root)?;
     let tx = session.sender();
     let sender = tokio::spawn(async move {
         for chunk in samples.chunks(1600) {

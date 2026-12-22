@@ -5,7 +5,7 @@ export { list as listLocalModels } from "../models/api";
 export { copyText } from "../../shared/ipc/clipboard";
 export const listenDictation = (handler: (state: DictationState) => void) =>
   listen<DictationState>("dictation:state", ({ payload }) => handler(payload));
-export const startRecording = () => invoke<void>("start_recording", { commandMode: false }, () => {});
+export const startRecording = () => invoke<void>("start_recording", undefined, () => {});
 export const stopRecording = () => invoke<void>("stop_recording", undefined, () => {});
 export const cancelRecording = () => invoke<void>("cancel_recording", undefined, () => {});
 

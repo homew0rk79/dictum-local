@@ -19,18 +19,6 @@ pub struct HotkeySettings {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct FormattingSettings {
-    #[serde(default)]
-    pub provider: Option<String>,
-    pub enabled: bool,
-    pub model: String,
-    pub remove_fillers: bool,
-    pub fix_grammar: bool,
-    pub tone: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct HistorySettings {
     pub enabled: bool,
     pub retention_days: u32,
@@ -41,7 +29,6 @@ pub struct HistorySettings {
 #[serde(rename_all = "camelCase", default)]
 pub struct RealtimeSettings {
     pub enabled: bool,
-    pub provider: String,
     pub model: String,
     /// Local streaming: add ¿? from the final pitch contour. Missing in old configs -> true.
     pub intonation_questions: bool,
@@ -51,7 +38,6 @@ impl Default for RealtimeSettings {
     fn default() -> Self {
         Self {
             enabled: false,
-            provider: "offline".into(),
             model: "nemotron-streaming".into(),
             intonation_questions: true,
         }
@@ -93,25 +79,16 @@ pub struct AppSettings {
     pub settings_schema: u32,
     pub ui_language: String,
     pub setup_verified: bool,
-    pub provider_models: std::collections::HashMap<String, String>,
-    pub provider_endpoints: std::collections::HashMap<String, String>,
     pub onboarding_complete: bool,
-    pub provider: String,
     pub model: String,
-    pub local_endpoint: String,
     pub hotkey: HotkeySettings,
-    pub command_hotkey: String,
     pub language: String,
     pub microphone_id: Option<String>,
     pub injection: String,
-    pub formatting: FormattingSettings,
     pub whisper_mode: bool,
     pub snippets_verbatim: bool,
     pub history: HistorySettings,
     pub autostart: bool,
-    pub zero_retention: bool,
-    pub fallback_provider: Option<String>,
-    pub allow_cloud_fallback: bool,
     pub realtime: RealtimeSettings,
     pub live_cleanup: LiveCleanupSettings,
     pub sync: SyncSettings,
@@ -123,28 +100,15 @@ impl Default for AppSettings {
             settings_schema: settings_migration::CURRENT_SCHEMA,
             ui_language: "es".into(),
             setup_verified: false,
-            provider_models: Default::default(),
-            provider_endpoints: Default::default(),
             onboarding_complete: false,
-            provider: "offline".into(),
             model: "whisper-base".into(),
-            local_endpoint: "http://localhost:8000/v1".into(),
             hotkey: HotkeySettings {
                 mode: "toggle".into(),
                 combo: "CommandOrControl+Shift+Space".into(),
             },
-            command_hotkey: "CommandOrControl+Shift+Period".into(),
             language: "auto".into(),
             microphone_id: None,
             injection: "clipboard".into(),
-            formatting: FormattingSettings {
-                provider: None,
-                enabled: false,
-                model: "mistralai/ministral-8b".into(),
-                remove_fillers: true,
-                fix_grammar: true,
-                tone: "auto".into(),
-            },
             whisper_mode: false,
             snippets_verbatim: true,
             history: HistorySettings {
@@ -153,9 +117,6 @@ impl Default for AppSettings {
                 store_audio: false,
             },
             autostart: false,
-            zero_retention: true,
-            fallback_provider: None,
-            allow_cloud_fallback: false,
             realtime: RealtimeSettings::default(),
             live_cleanup: LiveCleanupSettings::default(),
             sync: SyncSettings {
@@ -198,84 +159,6 @@ pub struct HistoryItem {
     pub created_at: i64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ProviderManifest {
-    pub id: String,
-    pub name: String,
-    pub base_url: String,
-    pub transcription_path: String,
-    pub chat_path: String,
-    pub models: Vec<String>,
-    pub supports_realtime: bool,
-    pub requires_api_key: bool,
-    #[serde(default = "openai_protocol")]
-    pub protocol: String,
-    #[serde(default = "bearer_auth")]
-    pub auth: String,
-    #[serde(default)]
-    pub validation_path: Option<String>,
-    #[serde(default)]
-    pub key_url: String,
-    #[serde(default)]
-    pub description: String,
-    #[serde(default)]
-    pub model_info: Vec<ModelInfo>,
-    #[serde(default)]
-    pub chat_models: Vec<String>,
-    #[serde(default)]
-    pub recommended: bool,
-    #[serde(default)]
-    pub endpoint_required: bool,
-}
-
-fn openai_protocol() -> String {
-    "openai".into()
-}
-fn bearer_auth() -> String {
-    "bearer".into()
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ModelInfo {
-    pub id: String,
-    pub name: String,
-    #[serde(default)]
-    pub languages: Vec<String>,
-    #[serde(default)]
-    pub live: bool,
-    #[serde(default)]
-    pub recommended: bool,
-}
-
-impl ProviderManifest {
-    pub fn effective(mut self, settings: &AppSettings) -> Self {
-        if self.id == "local" {
-            self.base_url = settings.local_endpoint.clone();
-        }
-        if let Some(endpoint) = settings.provider_endpoints.get(&self.id) {
-            self.base_url = endpoint.trim_end_matches('/').into();
-        }
-        self
-    }
-    pub fn supports_live_model(&self, model: &str) -> bool {
-        self.supports_realtime
-            && (self.model_info.is_empty()
-                || self.model_info.iter().any(|m| m.id == model && m.live)
-                || self.id == "local")
-    }
-    pub fn on_device(&self) -> bool {
-        self.protocol == "native"
-            || url::Url::parse(&self.base_url).ok().is_some_and(|u| {
-                matches!(
-                    u.host_str(),
-                    Some("localhost" | "127.0.0.1" | "[::1]" | "::1")
-                )
-            })
-    }
-}
-
 /// Repairs settings combinations that are no longer valid, so an existing install (or a synced
 /// payload) written before a rule existed doesn't leave the user stuck unable to save. Realtime
 /// live typing can't work in hold-to-talk - the held modifiers turn typed characters into
@@ -285,11 +168,6 @@ fn normalize(mut settings: AppSettings) -> AppSettings {
         settings.hotkey.mode = "toggle".into();
     }
     settings
-}
-
-pub fn builtin_providers() -> Vec<ProviderManifest> {
-    serde_json::from_str(include_str!("../catalog/providers.json"))
-        .expect("validated provider catalogue")
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -304,7 +182,6 @@ pub struct SyncPayload {
 pub struct Store {
     path: PathBuf,
     config_path: PathBuf,
-    provider_dir: PathBuf,
 }
 
 impl Store {
@@ -320,12 +197,9 @@ impl Store {
     fn from_directories(data_directory: &Path, config_directory: &Path) -> Result<Self> {
         fs::create_dir_all(data_directory)?;
         fs::create_dir_all(config_directory)?;
-        let provider_dir = config_directory.join("providers");
-        fs::create_dir_all(&provider_dir)?;
         let store = Self {
             path: data_directory.join("dictum.sqlite3"),
             config_path: config_directory.join("config.json"),
-            provider_dir,
         };
         store.migrate()?;
         Ok(store)
@@ -424,6 +298,17 @@ impl Store {
             let needs_migration = settings.settings_schema < settings_migration::CURRENT_SCHEMA;
             if needs_migration {
                 settings_migration::migrate_legacy(
+                    &mut settings,
+                    &ModelManager::new(self.model_dir()).list(),
+                );
+            }
+            if !needs_migration
+                && (!crate::transcribe::native::model(&settings.model)
+                    .is_ok_and(|model| !model.live)
+                    || !crate::transcribe::native::model(&settings.realtime.model)
+                        .is_ok_and(|model| model.live))
+            {
+                settings_migration::migrate_model_selections(
                     &mut settings,
                     &ModelManager::new(self.model_dir()).list(),
                 );
@@ -561,64 +446,6 @@ impl Store {
         Ok(())
     }
 
-    pub fn save_provider(&self, manifest: &ProviderManifest) -> Result<()> {
-        validate_manifest(manifest)?;
-        anyhow::ensure!(
-            !builtin_providers()
-                .iter()
-                .any(|provider| provider.id == manifest.id),
-            "built-in provider identifiers are reserved"
-        );
-        fs::write(
-            self.provider_dir.join(format!("{}.json", manifest.id)),
-            serde_json::to_vec_pretty(manifest)?,
-        )?;
-        Ok(())
-    }
-    pub fn providers(&self) -> Result<Vec<ProviderManifest>> {
-        let mut providers = builtin_providers();
-        if let Ok(bytes) = fs::read(self.provider_dir.join("catalogue-cache.json")) {
-            if let Ok(cached) = serde_json::from_slice::<Vec<ModelInfo>>(&bytes) {
-                if let Some(provider) = providers.iter_mut().find(|p| p.id == "openrouter") {
-                    for m in cached {
-                        if !provider.models.contains(&m.id)
-                            && m.id.len() < 180
-                            && m.id
-                                .chars()
-                                .all(|c| c.is_ascii_alphanumeric() || "/.-_:".contains(c))
-                        {
-                            provider.models.push(m.id.clone());
-                            provider.model_info.push(m);
-                        }
-                    }
-                }
-            }
-        }
-        for entry in fs::read_dir(&self.provider_dir)? {
-            let path = entry?.path();
-            if path.extension().and_then(|e| e.to_str()) == Some("json") {
-                if let Ok(manifest) = serde_json::from_slice::<ProviderManifest>(&fs::read(path)?) {
-                    if validate_manifest(&manifest).is_ok()
-                        && !providers.iter().any(|provider| provider.id == manifest.id)
-                    {
-                        providers.push(manifest);
-                    }
-                }
-            }
-        }
-        Ok(providers)
-    }
-    pub fn cache_catalogue(&self, models: &[ModelInfo]) -> Result<()> {
-        let file = self.provider_dir.join("catalogue-cache.json");
-        fs::write(file, serde_json::to_vec(models)?)?;
-        Ok(())
-    }
-    pub fn provider(&self, id: &str) -> Result<ProviderManifest> {
-        self.providers()?
-            .into_iter()
-            .find(|p| p.id == id)
-            .context("unknown provider")
-    }
     pub fn export_sync(&self) -> Result<SyncPayload> {
         Ok(SyncPayload {
             settings: self.settings()?,
@@ -648,10 +475,6 @@ impl Store {
         transaction.commit()?;
         Ok(())
     }
-    pub fn path(&self) -> &Path {
-        &self.path
-    }
-
     pub fn validate_settings(&self, settings: &AppSettings) -> Result<()> {
         anyhow::ensure!(
             matches!(
@@ -664,10 +487,9 @@ impl Store {
             matches!(settings.injection.as_str(), "clipboard" | "keystroke"),
             "invalid injection mode"
         );
-        anyhow::ensure!(!settings.model.trim().is_empty(), "model is required");
         anyhow::ensure!(
-            !settings.model.to_ascii_lowercase().contains("tts"),
-            "text-to-speech models cannot transcribe audio"
+            crate::transcribe::native::model(&settings.model).is_ok_and(|model| !model.live),
+            "choose a local batch model"
         );
         anyhow::ensure!(
             !settings.history.store_audio,
@@ -677,45 +499,17 @@ impl Store {
             settings.history.retention_days > 0,
             "history retention must be positive"
         );
-        let provider = self.provider(&settings.provider)?.effective(settings);
-        if let Some(fallback) = &settings.fallback_provider {
-            anyhow::ensure!(
-                fallback != &settings.provider,
-                "fallback must differ from primary provider"
-            );
-            let backup = self.provider(fallback)?.effective(settings);
-            anyhow::ensure!(
-                !provider.on_device() || backup.on_device() || settings.allow_cloud_fallback,
-                "Allow cloud backup explicitly before sending local audio to another service"
-            );
-        }
-        if let Some(id) = &settings.formatting.provider {
-            self.provider(id)?;
-        }
         anyhow::ensure!(
             matches!(settings.ui_language.as_str(), "auto" | "en" | "es")
                 || (settings.settings_schema < settings_migration::CURRENT_SCHEMA
                     && settings.ui_language == "fr"),
             "unsupported interface language"
         );
-        for endpoint in settings.provider_endpoints.values() {
-            let parsed = url::Url::parse(endpoint)?;
-            anyhow::ensure!(
-                matches!(parsed.scheme(), "http" | "https")
-                    && parsed.username().is_empty()
-                    && parsed.password().is_none(),
-                "server address must be HTTP(S) without credentials"
-            );
-        }
         if settings.realtime.enabled {
-            let realtime = self.provider(&settings.realtime.provider)?;
             anyhow::ensure!(
-                realtime.supports_live_model(&settings.realtime.model),
+                crate::transcribe::native::model(&settings.realtime.model)
+                    .is_ok_and(|model| model.live),
                 "selected model does not support realtime"
-            );
-            anyhow::ensure!(
-                !settings.realtime.model.trim().is_empty(),
-                "realtime model is required"
             );
             // Live typing sends synthetic keystrokes while the user speaks. In hold-to-talk the
             // user is physically holding the shortcut's modifiers the whole time, so every
@@ -727,64 +521,8 @@ impl Store {
                 "live transcription needs a shortcut that isn't held down while you speak; choose press to start / stop, or double-tap right Shift"
             );
         }
-        if provider.id == "local" || settings.realtime.provider == "local" {
-            let url =
-                url::Url::parse(&settings.local_endpoint).context("invalid local endpoint")?;
-            anyhow::ensure!(
-                matches!(url.scheme(), "http" | "https"),
-                "local endpoint must use HTTP(S)"
-            );
-        }
         Ok(())
     }
-    pub fn allows_batch_after_live(&self, settings: &AppSettings) -> Result<bool> {
-        if !settings.realtime.enabled {
-            return Ok(true);
-        }
-        let live = self
-            .provider(&settings.realtime.provider)?
-            .effective(settings);
-        let batch = self.provider(&settings.provider)?.effective(settings);
-        Ok(!live.on_device() || batch.on_device() || settings.allow_cloud_fallback)
-    }
-}
-
-fn validate_manifest(manifest: &ProviderManifest) -> Result<()> {
-    anyhow::ensure!(
-        !manifest.id.is_empty()
-            && manifest
-                .id
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'),
-        "invalid provider id"
-    );
-    if manifest.protocol == "native" {
-        return Ok(());
-    }
-    let url = url::Url::parse(&manifest.base_url)?;
-    anyhow::ensure!(
-        matches!(url.scheme(), "http" | "https"),
-        "provider URL must use HTTP(S)"
-    );
-    anyhow::ensure!(
-        !manifest.models.is_empty(),
-        "provider must advertise at least one model"
-    );
-    anyhow::ensure!(
-        !manifest.name.trim().is_empty(),
-        "provider name is required"
-    );
-    anyhow::ensure!(
-        manifest.models.iter().all(|model| !model.trim().is_empty()),
-        "provider models cannot be empty"
-    );
-    for path in [&manifest.transcription_path, &manifest.chat_path] {
-        anyhow::ensure!(
-            path.starts_with('/') && !path.contains("..") && !path.contains("://"),
-            "provider paths must be absolute URL paths"
-        );
-    }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -878,39 +616,10 @@ mod tests {
     fn defaults_are_private() {
         let s = AppSettings::default();
         assert!(!s.history.store_audio);
-        assert!(s.zero_retention);
         assert_eq!(s.ui_language, "es");
     }
     #[test]
-    fn local_backup_requires_explicit_cloud_consent_and_live_model_capability() {
-        let (store, directory) = test_store();
-        let mut settings = AppSettings {
-            provider: "offline".into(),
-            model: "whisper-small".into(),
-            fallback_provider: Some("groq".into()),
-            ..AppSettings::default()
-        };
-        assert!(store.validate_settings(&settings).is_err());
-        settings.allow_cloud_fallback = true;
-        assert!(store.validate_settings(&settings).is_ok());
-        settings.realtime.enabled = true;
-        settings.realtime.provider = "openai".into();
-        settings.realtime.model = "whisper-1".into();
-        settings.hotkey.mode = "toggle".into();
-        assert!(store.validate_settings(&settings).is_err());
-        settings.realtime.model = "gpt-live-transcribe".into();
-        assert!(store.validate_settings(&settings).is_ok());
-        settings.provider = "groq".into();
-        settings.realtime.provider = "offline".into();
-        settings.realtime.model = "nemotron-streaming".into();
-        settings.allow_cloud_fallback = false;
-        assert!(!store.allows_batch_after_live(&settings).unwrap());
-        settings.allow_cloud_fallback = true;
-        assert!(store.allows_batch_after_live(&settings).unwrap());
-        fs::remove_dir_all(directory).unwrap();
-    }
-    #[test]
-    fn old_settings_keep_formatting_preferences_and_history_charges_are_unknown() {
+    fn old_settings_infer_verification_and_history_charges_are_unknown() {
         let (store, directory) = test_store();
         let mut old = serde_json::to_value(AppSettings::default()).unwrap();
         old.as_object_mut().unwrap().remove("settingsSchema");
@@ -920,10 +629,6 @@ mod tests {
         old.as_object_mut().unwrap().remove("setupVerified");
         old.as_object_mut().unwrap().remove("uiLanguage");
         old.as_object_mut().unwrap().remove("liveCleanup");
-        old["formatting"]
-            .as_object_mut()
-            .unwrap()
-            .remove("provider");
         store
             .connection()
             .unwrap()
@@ -933,9 +638,7 @@ mod tests {
             )
             .unwrap();
         let settings = store.settings().unwrap();
-        assert_eq!(settings.provider, "offline");
         assert_eq!(settings.live_cleanup, LiveCleanupSettings::default());
-        assert_eq!(settings.formatting.provider.as_deref(), Some("mistral"));
         assert!(settings.setup_verified);
         store
             .insert_history("old", "old", None, 2000, 0.123, "old-model")
@@ -962,6 +665,32 @@ mod tests {
     }
 
     #[test]
+    fn ignores_hosted_formatting_and_command_settings_in_v1_and_v2() {
+        for schema in [1, 2] {
+            let (store, directory) = test_store();
+            let mut legacy: serde_json::Value = serde_json::from_str(LEGACY_CLOUD).unwrap();
+            legacy["settingsSchema"] = schema.into();
+            fs::write(&store.config_path, legacy.to_string()).unwrap();
+            let settings = store.settings().unwrap();
+            assert!(settings.onboarding_complete);
+            assert!(!settings.setup_verified);
+            assert_eq!(settings.model, "whisper-base");
+            assert_eq!(settings.realtime.model, "nemotron-streaming");
+            assert_eq!(settings.hotkey.combo, "CommandOrControl+Alt+D");
+            let active = serde_json::to_value(settings).unwrap();
+            for retired in [
+                "formatting",
+                "commandHotkey",
+                "provider",
+                "fallbackProvider",
+            ] {
+                assert!(active.get(retired).is_none(), "active setting: {retired}");
+            }
+            fs::remove_dir_all(directory).unwrap();
+        }
+    }
+
+    #[test]
     fn migrates_cloud_settings_once_with_an_installed_model_and_keeps_user_data() {
         let (store, directory) = test_store();
         for id in ["whisper-small", "parakeet-v3"] {
@@ -977,14 +706,12 @@ mod tests {
              INSERT INTO snippets(trigger, expansion) VALUES('sig', 'old signature');",
             )
             .unwrap();
-        let provider_path = store.provider_dir.join("custom.json");
+        let provider_path = directory.join("providers/custom.json");
+        fs::create_dir_all(provider_path.parent().unwrap()).unwrap();
         fs::write(&provider_path, "{}").unwrap();
 
         let settings = store.settings().unwrap();
-        assert_eq!(settings.provider, "offline");
         assert_eq!(settings.model, "parakeet-v3");
-        assert_eq!(settings.fallback_provider, None);
-        assert_eq!(settings.realtime.provider, "offline");
         assert_eq!(settings.realtime.model, "nemotron-streaming");
         assert_eq!(settings.ui_language, "auto");
         assert!(settings.onboarding_complete && !settings.setup_verified);
@@ -1058,13 +785,7 @@ mod tests {
         fs::remove_dir_all(directory).unwrap();
     }
     #[test]
-    fn provider_ids_are_restricted() {
-        let mut p = builtin_providers().remove(0);
-        p.id = "../bad".into();
-        assert!(validate_manifest(&p).is_err());
-    }
-    #[test]
-    fn rejects_tts_audio_storage_and_builtin_provider_overrides() {
+    fn rejects_tts_and_audio_storage() {
         let (store, directory) = test_store();
         let tts = AppSettings {
             model: "mistralai/voxtral-mini-tts-2603".into(),
@@ -1079,7 +800,6 @@ mod tests {
             ..AppSettings::default()
         };
         assert!(store.save_settings(&audio).is_err());
-        assert!(store.save_provider(&builtin_providers()[0]).is_err());
         fs::remove_dir_all(directory).unwrap();
     }
 
@@ -1089,8 +809,7 @@ mod tests {
         let base = AppSettings {
             realtime: RealtimeSettings {
                 enabled: true,
-                provider: "mistral".into(),
-                model: "voxtral-mini-transcribe-realtime-2602".into(),
+                model: "nemotron-streaming".into(),
                 intonation_questions: true,
             },
             ..AppSettings::default()

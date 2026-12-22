@@ -1,43 +1,23 @@
 import type { Language } from "../shared/i18n/catalog";
 
-export type ProviderId = "openrouter" | "mistral" | "local" | string;
 export type HotkeyMode = "hold" | "toggle" | "doubleTap";
-export type Tone = "auto" | "formal" | "casual" | "code";
 export type InjectionMode = "clipboard" | "keystroke";
-
-export interface FormattingSettings {
-  provider: string | null;
-  enabled: boolean;
-  model: string;
-  removeFillers: boolean;
-  fixGrammar: boolean;
-  tone: Tone;
-}
 
 export interface AppSettings {
   settingsSchema: number;
   uiLanguage: Language;
   setupVerified: boolean;
-  providerModels: Record<string, string>;
-  providerEndpoints: Record<string, string>;
   onboardingComplete: boolean;
-  provider: ProviderId;
   model: string;
-  localEndpoint: string;
   hotkey: { mode: HotkeyMode; combo: string };
-  commandHotkey: string;
   language: string;
   microphoneId: string | null;
   injection: InjectionMode;
-  formatting: FormattingSettings;
   whisperMode: boolean;
   snippetsVerbatim: boolean;
   history: { enabled: boolean; retentionDays: number; storeAudio: false };
   autostart: boolean;
-  zeroRetention: boolean;
-  fallbackProvider: ProviderId | null;
-  allowCloudFallback: boolean;
-  realtime: { enabled: boolean; provider: ProviderId; model: string; intonationQuestions: boolean };
+  realtime: { enabled: boolean; model: string; intonationQuestions: boolean };
   liveCleanup: { enabled: boolean; pasteAtEnd: boolean; inlineDraft: boolean; model: string };
   sync: { enabled: boolean; endpoint: string; username: string };
 }

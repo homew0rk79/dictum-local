@@ -34,16 +34,17 @@ pub(crate) fn parse(raw: &[u8]) -> Option<AppSettings> {
 }
 
 pub(crate) fn migrate_legacy(settings: &mut AppSettings, models: &[ModelStatus]) {
-    if settings.formatting.provider.is_none()
-        && !matches!(settings.provider.as_str(), "offline" | "local")
-    {
-        settings.formatting.provider = Some(settings.provider.clone());
-    }
     settings.settings_schema = CURRENT_SCHEMA;
-    settings.provider = "offline".into();
-    settings.realtime.provider = "offline".into();
-    settings.fallback_provider = None;
+    migrate_model_selections(settings, models);
+    if !matches!(settings.ui_language.as_str(), "auto" | "es" | "en") {
+        settings.ui_language = "auto".into();
+    }
+    let polish = settings.live_cleanup.enabled || settings.live_cleanup.paste_at_end;
+    settings.live_cleanup.enabled = polish;
+    settings.live_cleanup.paste_at_end = polish;
+}
 
+pub(crate) fn migrate_model_selections(settings: &mut AppSettings, models: &[ModelStatus]) {
     if !models
         .iter()
         .any(|entry| !entry.model.live && entry.model.id == settings.model)
@@ -61,12 +62,6 @@ pub(crate) fn migrate_legacy(settings: &mut AppSettings, models: &[ModelStatus])
     {
         settings.realtime.model = "nemotron-streaming".into();
     }
-    if !matches!(settings.ui_language.as_str(), "auto" | "es" | "en") {
-        settings.ui_language = "auto".into();
-    }
-    let polish = settings.live_cleanup.enabled || settings.live_cleanup.paste_at_end;
-    settings.live_cleanup.enabled = polish;
-    settings.live_cleanup.paste_at_end = polish;
 }
 
 #[cfg(test)]

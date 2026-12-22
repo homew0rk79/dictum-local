@@ -59,7 +59,7 @@ export function SettingsScreen({ initial, devices, theme, onTheme, onSaved }: {
           }
           setSettings(current => ({
             ...current,
-            realtime: enabled ? { ...current.realtime, enabled, provider: "offline", model: liveModel } : { ...current.realtime, enabled },
+            realtime: enabled ? { ...current.realtime, enabled, model: liveModel } : { ...current.realtime, enabled },
             hotkey: enabled && current.hotkey.mode === "hold" ? { ...current.hotkey, mode: "toggle" } : current.hotkey,
           }));
         })} />
