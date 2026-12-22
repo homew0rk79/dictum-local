@@ -132,3 +132,9 @@ La pantalla reutiliza el campo de ruta para aceptar el archivo original o la car
 La importación copia solo desde una unidad local y rechaza enlaces, uniones de Windows y archivos que requieren descarga. Publica la carpeta administrada después de la copia. Las pruebas usan archivos de muestra e IPC simulado. Queda pendiente probar con modelos reales en WebView2.
 
 Pasaron `npx tsc --noEmit`, `cargo check --locked --all-targets`, Clippy, el chequeo de formato y `git diff --check`.
+
+## e · `docs/local-prisma-revamp`
+
+Completada e.1. Los README, la política de privacidad y la guía de modelos describen Prisma, el dictado local, el vocabulario, Live, Ollama opcional, la instalación, la compilación en Windows y la migración. Los documentos de proveedores se identifican como archivos históricos del proyecto original. Las notas de migración quedan en el README, ya que el repositorio carece de `NOTAS.md`.
+
+Los pasos se contrastaron con `origin/main` en `80b6d80`. La última publicación consultada, v1.1.0, precede a Prisma. Con la configuración predeterminada, el pulido inserta el texto al terminar aunque Live esté activo. La revisión fue documental y no incluyó compilación ni pruebas de escritorio.

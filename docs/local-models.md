@@ -1,48 +1,41 @@
-# Local transcription and compatible servers
+# Local speech models
 
-In **Settings → Transcription → On this computer**, download a model, wait for verification, then choose **Use this model**. No Python, Docker, account or terminal is needed. Dictation audio stays in memory. AI clean-up is a separate, optional connection; choosing a cloud clean-up service sends the transcript to that service.
+Use **Models → Speech models** to download a model, then choose **Use model**. Use **Settings → Live mode** to enable streaming with Nemotron. The Windows installer includes the CPU inference engines. Model weights are installed separately.
 
-The Windows package includes CPU inference engines, not model weights. The model cards show download size, estimated memory, supported languages and weight licence. Keep memory available for Windows and other applications as well as the displayed model estimate.
-
-| Family | Installed runtime | Suitable use |
+| Family | Runtime | Use |
 | --- | --- | --- |
-| Whisper Tiny / Base / Small | whisper.cpp | Lighter multilingual CPU dictation; Small is the balanced starting option |
-| Whisper Large v3 / Turbo / Turbo Q5 | whisper.cpp | Multilingual dictation on a machine with more memory; Q5 reduces weight size |
-| Parakeet TDT 0.6B v3 INT8 | sherpa-onnx | European languages, including French |
-| Qwen3-ASR 0.6B INT8 | sherpa-onnx | Multilingual alternative |
-| Moonshine Tiny INT8 | sherpa-onnx | Lightweight English dictation |
-| Nemotron 3.5 ASR streaming INT8 | sherpa-onnx | Local Live mode; choose it in the live settings |
+| Whisper Tiny, Base and Small | whisper.cpp | Multilingual dictation |
+| Whisper Large v3, Turbo and Turbo (compact) | whisper.cpp | Multilingual dictation with larger models |
+| Parakeet v3 | sherpa-onnx | Dictation in European languages |
+| Qwen3-ASR 0.6B | sherpa-onnx | Multilingual dictation |
+| Moonshine Tiny English | sherpa-onnx | Lightweight English dictation |
+| Nemotron 3.5 Live | sherpa-onnx | Streaming dictation |
 
-The catalogue pins original URLs, byte sizes and SHA-256 hashes in [local-models.json](../src-tauri/catalog/local-models.json). Downloads can be paused and resumed. Installation happens after verification; removing a model frees its disk space. Models live beside the local SQLite database, in `models/`. The advanced import panel accepts the original catalogue `.bin` or `.tar.bz2` file and performs the same verification. It does not accept arbitrary GGUF, PyTorch or ONNX files.
+The [catalogue](../src-tauri/catalog/local-models.json) lists model URLs, sizes, SHA-256 hashes, supported languages and licences. Downloads can be paused and resumed. You can remove an installed model from **Models** when it is not in use.
 
-CPU is the packaged default. Source builds can opt into `cuda` or `vulkan` for Whisper, with the matching SDK and drivers. Those builds need separate hardware validation; the normal installer does not promise GPU acceleration. `DICTUM_CPU_THREADS=1` through `8` can override the CPU thread count for diagnostics.
+## Import from disk
 
-Public Windows builds disable build-host CPU tuning and optional AVX/AVX512 instructions for Whisper, so the engine is not tied to the GitHub runner's processor. ONNX Runtime handles its own CPU dispatch. Local source builds can use optimizations for the machine on which they are compiled; performance therefore need not match the portable installer.
+Open **Models → Import model**, select the corresponding catalogue entry, enter the source path from a local drive, and choose **Verify and import**.
 
-## Bring your own server
+- For an original catalogue file (`.bin` or `.tar.bz2`), Dictum Local verifies the size and SHA-256 before installing it.
+- For an extracted ONNX model, enter the folder that directly contains the required files. Dictum Local checks that the expected files exist and have content. The catalogue provides a hash for the archive, with no individual hashes for the extracted files.
+- For a Whisper folder, include the original `.bin` with its catalogue filename. Dictum Local verifies that file by size and SHA-256.
 
-Use **Explore other options → My server** for a server you already run. The presets configure an address and model name; they do not install or launch the external server. Change the served model name to match your server.
-
-| Server | Default address | Contract |
-| --- | --- | --- |
-| [Speaches](https://github.com/speaches-ai/speaches) | `http://localhost:8000/v1` | OpenAI multipart `/audio/transcriptions` |
-| [whisper.cpp server](https://github.com/ggml-org/whisper.cpp/tree/master/examples/server) | `http://localhost:8080` | Multipart `/inference` |
-| [LocalAI](https://localai.io/features/audio-to-text/) | `http://localhost:8080/v1` | OpenAI multipart `/audio/transcriptions` |
-| [vLLM](https://docs.vllm.ai/en/latest/features/multimodal_inputs.html) | `http://localhost:8000/v1` | OpenAI transcription, when supported by the installed model/runtime |
-
-Voxtral, Qwen3-ASR 1.7B, Canary, Cohere Transcribe, IBM Granite Speech and SenseVoice can use this path when their runtime exposes a supported contract. A weight file alone does not expose an API. Check the runtime's supported models, languages, operating system and licence; Ollama's text endpoints are not automatically audio transcription endpoints.
-
-For a server on another computer, set its real address. Dictum describes only native inference and loopback endpoints as processing on this computer. A cloud backup for local dictation requires a separate explicit opt-in. If you enable AI clean-up on a local server, that server must also serve the selected text model through `/chat/completions`.
+Dictum Local copies the imported model into its managed model directory. After installation, choose **Use model**.
 
 ## CLI
+
+If you have built the CLI from source, you can download or import a model before opening the desktop setup assistant. Use the same Windows account and data directory for both.
 
 ```powershell
 dictum-cli.exe models list
 dictum-cli.exe models download whisper-small
-dictum-cli.exe models import whisper-small C:\Models\ggml-small.bin
-dictum-cli.exe transcribe recording.wav --provider offline --model whisper-small --language fr
-dictum-cli.exe transcribe recording.wav --provider offline --model nemotron-streaming --language fr
-dictum-cli.exe models remove whisper-small
+# Alternatively, import Whisper Small from disk.
+# dictum-cli.exe models import whisper-small C:\Models\ggml-small.bin
+dictum-cli.exe models import parakeet-v3 C:\Models\parakeet-extracted
+dictum-cli.exe transcribe recording.wav --model whisper-small --language es
 ```
 
-The input must be 16 kHz mono PCM16 WAV. Local streaming models are automatically routed through their streaming engine by the CLI. `DICTUM_DATA_DIR` can select an isolated data directory for development and tests.
+Use 16 kHz mono PCM16 WAV files. The CLI routes Nemotron through its native streaming engine. `DICTUM_DATA_DIR` can select an isolated data directory.
+
+CPU inference is the packaged default. Whisper source builds can opt into the `cuda` or `vulkan` Cargo feature with the corresponding SDK and drivers.
