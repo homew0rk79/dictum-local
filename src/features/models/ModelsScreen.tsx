@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import type { AppSettings, DownloadProgress, ModelStatus } from "../../lib/types";
 import type { Key } from "../../shared/i18n/catalog";
 import { useT } from "../../shared/i18n/I18nProvider";
@@ -7,7 +7,7 @@ import * as api from "./api";
 import { ImportModel, ModelRow, OllamaPanel } from "./components/ModelsView";
 import "./models.css";
 
-function OllamaSection({ model }: { model: string }) {
+export function OllamaSection({ model, renderChoice }: { model: string; renderChoice?: (ready: boolean) => ReactNode }) {
   const [result, setResult] = useState<api.OllamaStatus | null>();
   const [check, setCheck] = useState(0);
 
@@ -20,10 +20,10 @@ function OllamaSection({ model }: { model: string }) {
     return () => { current = false; };
   }, [model, check]);
 
-  return <OllamaPanel result={result} model={model.trim()} onCopy={api.copyText} onCheck={() => {
+  return <><OllamaPanel result={result} model={model.trim()} onCopy={api.copyText} onCheck={() => {
     setResult(undefined);
     setCheck(previous => previous + 1);
-  }} />;
+  }} />{renderChoice?.(!!(result?.reachable && result.local_only && result.model_present))}</>;
 }
 
 export function ModelsScreen({ settings, onSelected }: { settings: AppSettings; onSelected: (settings: AppSettings) => void }) {

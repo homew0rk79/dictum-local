@@ -75,9 +75,9 @@ Archivos: `src/features/models/*`. Tests: `npm test`.
 ## b4 — `feat/ui-settings-onboarding` (base: b3; ~400)
 
 Archivos: `src/features/{settings,onboarding}/*`, `App.tsx` (gating). Tests: `npm test`.
-- [ ] b4.1 RED+GREEN Ajustes sin opciones de nube. Spec "Sin nube".
-- [ ] b4.2 Onboarding: primera ejecución, completado no reaparece, finalizar. Specs "Primera ejecución", "Completado", "Finalizar".
-- [ ] b4.3 Borrar `src/routes/*`, `components/*`, `lib/{bridge,providers,i18n}` ya reemplazados.
+- [x] b4.1 RED+GREEN Ajustes sin opciones de nube. Spec "Sin nube".
+- [x] b4.2 Onboarding: primera ejecución, completado no reaparece, finalizar. Specs "Primera ejecución", "Completado", "Finalizar".
+- [x] b4.3 Borrar `src/routes/*`, `components/*`, `lib/{bridge,providers,i18n}` ya reemplazados.
 
 ## c — `feat/settings-migration` (base: b4; ~250)
 

@@ -53,7 +53,7 @@ export function OllamaPanel({ result, model, onCopy, onCheck }: {
 
 export function ModelRow({ row, active, progress, disabled, onDownload, onPause, onRemove, onSelect }: {
   row: ModelStatus; active: boolean; progress?: DownloadProgress; disabled: boolean;
-  onDownload: () => void; onPause: () => void; onRemove: () => void; onSelect: () => void;
+  onDownload: () => void; onPause: () => void; onRemove?: () => void; onSelect: () => void;
 }) {
   const t = useT(), { model } = row;
   const running = progress ? !["paused", "installed"].includes(progress.phase) : row.downloading;
@@ -69,7 +69,7 @@ export function ModelRow({ row, active, progress, disabled, onDownload, onPause,
     <div className="model-actions">{running ? <Button variant="secondary" onClick={onPause}>{t("models.pause")}</Button>
       : !installed ? <Button variant="secondary" disabled={disabled} onClick={onDownload}><Download aria-hidden size={15} />{t(row.downloaded || progress?.phase === "paused" ? "models.resume" : "models.download")}</Button>
       : !active && <><Button variant="secondary" disabled={disabled} onClick={onSelect}>{t("models.use")}</Button>
-        <button className="icon-button" disabled={disabled} onClick={onRemove} aria-label={t("models.remove", { model: model.name })}><Trash2 aria-hidden size={16} /></button></>}
+        {onRemove && <button className="icon-button" disabled={disabled} onClick={onRemove} aria-label={t("models.remove", { model: model.name })}><Trash2 aria-hidden size={16} /></button>}</>}
     </div>
   </article>;
 }

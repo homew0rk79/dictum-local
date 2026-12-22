@@ -1,0 +1,21 @@
+.settings-grid { display: grid; gap: 12px; align-items: start; }
+.settings-grid .card { display: grid; gap: 10px; }
+.settings-grid h2 { margin: 0; }
+.mic-controls { display: flex; align-items: center; gap: 12px; }
+.mic-controls meter { flex: 1; min-width: 0; }
+.settings-grid .switch.on { background: var(--accent); }
+.settings-grid .toggle-label { color: var(--ink); }
+.prisma-setup {
+  height: 100vh; overflow: auto; align-content: start; padding: 32px max(16px, calc((100% - 740px) / 2));
+  background: var(--frame); color: var(--ink);
+}
+.prisma-setup .card { border-radius: var(--radius); box-shadow: var(--shadow); }
+.prisma-setup :is(.input, .button.secondary) { background: var(--paper); color: var(--ink); border-color: var(--line); }
+.prisma-setup .button.primary { color: var(--on-accent); background: var(--accent); }
+.setup-steps, .setup-actions { display: flex; flex-wrap: wrap; gap: 12px; }
+.setup-steps { padding: 0; list-style: none; color: var(--muted); }
+.setup-steps [aria-current] { color: var(--accent); font-weight: 700; }
+@media (min-width: 850px) {
+  .prisma-settings .settings-grid { grid-template-columns: 1fr 1fr; }
+  .prisma-settings .settings-grid > :first-child, .prisma-settings .settings-grid > :last-child { grid-column: 1 / -1; }
+}

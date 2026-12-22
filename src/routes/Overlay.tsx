@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { AlertCircle, Check, LoaderCircle } from "lucide-react";
-import { listenDictation } from "../lib/bridge";
+import { listenDictation } from "../features/dictation/api";
 import type { DictationState } from "../lib/types";
 import { useT } from "../shared/i18n/I18nProvider";
 import "./overlay.css";

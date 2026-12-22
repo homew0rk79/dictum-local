@@ -54,7 +54,7 @@ export function DictationScreen({ settings, onVocabularySaved }: { settings: App
     <DictationPanel phase={state.phase} model={model?.model.name ?? modelId} installed={model?.installed}
       live={realtime.enabled} shortcut={hotkey.mode === "doubleTap" ? t("dictation.doubleTap") : displayShortcut(hotkey.combo)}
       shortcutMode={hotkey.mode === "hold" ? t("dictation.hold") : t("dictation.toggle")}
-      disabled={!settings.setupVerified || pending || processing} onRecord={() => void record()} />
+      disabled={pending || processing} onRecord={() => void record()} />
     {state.phase === "error" && <p role="alert">{state.message || t("dictation.actionError")}</p>}
     <LatestDictation value={latest} onSave={async (term, variant) => {
       await api.saveTerm(term, variant);

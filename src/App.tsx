@@ -1,20 +1,24 @@
 import { useCallback, useEffect, useState } from "react";
 import { I18nProvider } from "./shared/i18n/I18nProvider";
-import { resolveLocale, translate } from "./shared/i18n/catalog";
 import { isPage, type Page } from "./app/Sidebar";
 import { Shell } from "./app/Shell";
-import { saveSettings, bootstrap, isTauri, listenSettingsNavigation } from "./lib/bridge";
+import { bootstrap, onNavigate } from "./features/settings/api";
+import { SettingsScreen, type Theme } from "./features/settings/SettingsScreen";
 import { ModelsScreen } from "./features/models/ModelsScreen";
-import type { BootstrapData } from "./lib/types";
+import type { AppSettings, BootstrapData } from "./lib/types";
 import { VocabularyScreen } from "./features/vocabulary/VocabularyScreen";
 import { DictationScreen } from "./features/dictation/DictationScreen";
-import Onboarding from "./routes/Onboarding";
-import Settings from "./routes/Settings";
+import { OnboardingScreen } from "./features/onboarding/OnboardingScreen";
 import dictumLogo from "../logos/Dictum_png.png";
 
 export default function App() {
   const [data, setData] = useState<BootstrapData | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [theme, setTheme] = useState<Theme>(() => {
+    const saved = localStorage.getItem("dictum.theme");
+    return saved === "light" || saved === "dark" ? saved : "auto";
+  });
+  const updateSettings = (settings: AppSettings) => setData(current => current && { ...current, settings });
   const [page, setPage] = useState<Page>(() => {
     const preview = new URLSearchParams(location.search).get("preview");
     return isPage(preview) ? preview : "home";
@@ -35,8 +39,9 @@ export default function App() {
   }, []);
   useEffect(() => { void reload(); }, [reload]);
   useEffect(() => {
-    const subscription = listenSettingsNavigation(() => setPage("settings"));
-    return () => { void subscription.then(off => off()); };
+    const subscription = onNavigate(() => setPage("settings"));
+    void subscription.catch(() => {});
+    return () => { void subscription.then(off => off(), () => {}); };
   }, []);
   if (!data && error) return <div className="app-loader"><div className="app-error">
     <div className="brand-mark"><img src={dictumLogo} alt="Dictum" /></div>
@@ -45,13 +50,13 @@ export default function App() {
     <button className="app-error-retry" onClick={() => void reload()}>Retry</button>
   </div></div>;
   if (!data) return <div className="app-loader"><div className="brand-mark pulse"><img src={dictumLogo} alt="Dictum" /></div></div>;
-  const previewDashboard = !isTauri() && new URLSearchParams(location.search).has("preview");
-  if (!data.settings.onboardingComplete && !previewDashboard) return <Onboarding providers={data.providers} initial={data.settings} devices={data.devices} apiKeyHints={data.apiKeyHints} onComplete={reload} />;
-  return <I18nProvider language={data.settings.uiLanguage}><Shell page={page} onNavigate={setPage}>
-    {!data.settings.setupVerified ? <div className="setup-incomplete" role="status"><span>{translate(resolveLocale(data.settings.uiLanguage), "setup.prompt")}</span><button className="button secondary" onClick={async () => { await saveSettings({ ...data.settings, onboardingComplete: false }); await reload(); }}>{translate(resolveLocale(data.settings.uiLanguage), "setup.resume")}</button></div> : null}
+  if (!data.settings.onboardingComplete) return <OnboardingScreen initial={data.settings} devices={data.devices}
+    onComplete={settings => { setPage("home"); updateSettings(settings); }} />;
+  return <I18nProvider language={data.settings.uiLanguage}><Shell page={page} onNavigate={setPage} theme={theme}>
     {page === "home" ? <DictationScreen settings={data.settings} onVocabularySaved={reload} /> : null}
     {page === "dictionary" ? <VocabularyScreen /> : null}
-    {page === "models" ? <ModelsScreen settings={data.settings} onSelected={settings => setData(current => current && { ...current, settings })} /> : null}
-    {page === "settings" ? <Settings key={JSON.stringify(data.settings)} initial={data.settings} providers={data.providers} devices={data.devices} apiKeyHints={data.apiKeyHints} onSaved={reload} /> : null}
+    {page === "models" ? <ModelsScreen settings={data.settings} onSelected={updateSettings} /> : null}
+    {page === "settings" ? <SettingsScreen initial={data.settings} devices={data.devices} theme={theme}
+      onTheme={value => { localStorage.setItem("dictum.theme", value); setTheme(value); }} onSaved={updateSettings} /> : null}
   </Shell></I18nProvider>;
 }
