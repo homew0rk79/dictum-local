@@ -58,3 +58,13 @@ La cápsula usa el idioma automático y conserva los mensajes de diagnóstico de
 | Extra · puntuación en variantes | 119 Rust de b1 | Rust aceptaba `next.js` como variante y la UI mostraba un error genérico | 119 Rust y 42 frontend | Rechazo de punto y barra, y aceptación de un canónico con punto y una variante con marca combinante, guion y número | Sin cambios |
 
 `npx tsc --noEmit` pasó. Queda la revisión visual en WebView2.
+
+
+## b3 · feat/ui-models
+
+| Tarea | Base | RED | GREEN | REFACTOR |
+| --- | --- | --- | --- | --- |
+| a2.4 Selección y Ollama | 119 Rust | Faltaban la selección persistente y el diagnóstico | 121 Rust. Guarda ASR y Live, rechaza modelos ausentes y distingue Ollama apagado, modelo ausente y modelo local instalado | Los dos comandos conservan 121 pruebas aprobadas |
+| b3.1 Catálogo Prisma | 42 frontend | Faltaban el indicador de modelo en uso y los controles de la pantalla Prisma | 44 frontend. Listado, aviso, progreso, error de verificación, importación de paquete y selección | Se reutilizan los comandos del catálogo y el lector de progreso existentes |
+
+La importación existente recibe el paquete original y verifica su SHA-256. La importación de carpetas extraídas sigue pendiente. El panel de Ollama de b3.2 queda fuera de este PR por el presupuesto de revisión.
