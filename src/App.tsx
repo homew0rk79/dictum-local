@@ -6,7 +6,7 @@ import { Shell } from "./app/Shell";
 import { saveSettings, bootstrap, isTauri, listenSettingsNavigation } from "./lib/bridge";
 import { ModelsScreen } from "./features/models/ModelsScreen";
 import type { BootstrapData } from "./lib/types";
-import Dictionary from "./routes/Dictionary";
+import { VocabularyScreen } from "./features/vocabulary/VocabularyScreen";
 import { DictationScreen } from "./features/dictation/DictationScreen";
 import Onboarding from "./routes/Onboarding";
 import Settings from "./routes/Settings";
@@ -50,7 +50,7 @@ export default function App() {
   return <I18nProvider language={data.settings.uiLanguage}><Shell page={page} onNavigate={setPage}>
     {!data.settings.setupVerified ? <div className="setup-incomplete" role="status"><span>{translate(resolveLocale(data.settings.uiLanguage), "setup.prompt")}</span><button className="button secondary" onClick={async () => { await saveSettings({ ...data.settings, onboardingComplete: false }); await reload(); }}>{translate(resolveLocale(data.settings.uiLanguage), "setup.resume")}</button></div> : null}
     {page === "home" ? <DictationScreen settings={data.settings} onVocabularySaved={reload} /> : null}
-    {page === "dictionary" ? <Dictionary terms={data.dictionary} reload={reload} liveMode={data.settings.realtime.enabled} /> : null}
+    {page === "dictionary" ? <VocabularyScreen /> : null}
     {page === "models" ? <ModelsScreen settings={data.settings} /> : null}
     {page === "settings" ? <Settings key={JSON.stringify(data.settings)} initial={data.settings} providers={data.providers} devices={data.devices} apiKeyHints={data.apiKeyHints} onSaved={reload} /> : null}
   </Shell></I18nProvider>;

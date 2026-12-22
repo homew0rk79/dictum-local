@@ -20,6 +20,7 @@ it("opens Vocabulary from the Spanish sidebar and moves the active item", async 
   const home = await screen.findByRole("button", { name: "Inicio", current: "page" });
   fireEvent.click(screen.getByRole("button", { name: "Vocabulario" }));
   expect(screen.getByRole("heading", { name: "Vocabulario" })).toBeVisible();
+  expect(screen.getByRole("searchbox", { name: "Buscar términos" })).toBeVisible();
   expect(screen.getByRole("button", { name: "Vocabulario", current: "page" })).toBeVisible();
   expect(home).not.toHaveAttribute("aria-current");
   expect(screen.getByRole("navigation", { name: "Navegación principal" })).not.toHaveTextContent(/Historial|History|Snippets/i);

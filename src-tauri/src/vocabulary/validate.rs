@@ -1,5 +1,6 @@
 use super::{matcher::key, Entry};
 use std::collections::{HashMap, HashSet};
+use unicode_normalization::char::is_combining_mark;
 
 #[derive(Clone, Debug, Default, serde::Deserialize)]
 pub struct Draft {
@@ -19,6 +20,8 @@ pub enum VocabError {
     TooLong,
     #[error("The term or variant contains invalid characters")]
     InvalidChars,
+    #[error("Variants can only contain letters, numbers, combining marks, spaces and hyphens")]
+    InvalidVariantChars,
     #[error("The term duplicates {other}")]
     DuplicateTerm { other: String },
     #[error("The variant {variant} matches the term {other}")]
@@ -58,6 +61,11 @@ pub fn validate(draft: &Draft, others: &[Entry]) -> Result<Draft, VocabError> {
     let mut seen = HashSet::new();
     for variant in &draft.variants {
         let variant = checked(variant)?;
+        if variant.contains(|ch: char| {
+            !ch.is_alphanumeric() && !is_combining_mark(ch) && !matches!(ch, ' ' | '-')
+        }) {
+            return Err(VocabError::InvalidVariantChars);
+        }
         let normalized = key(variant);
         if let Some(&other) = terms.get(&normalized) {
             return Err(VocabError::VariantIsTerm {
@@ -115,6 +123,8 @@ mod tests {
             ("Taurí", "", "InvalidChars"),
             ("Taurí", "new<line", "InvalidChars"),
             ("Taurí", "line\nbreak", "InvalidChars"),
+            ("NextJS", "next.js", "InvalidVariantChars"),
+            ("Node.js", "node/js", "InvalidVariantChars"),
             ("Taurí", too_long.as_str(), "TooLong"),
         ] {
             draft.term = term.into();
@@ -125,5 +135,8 @@ mod tests {
         draft.term = "Taurí".into();
         draft.variants = vec!["táury".into(), "TAURY".into()];
         assert_eq!(validate(&draft, &[saved]).unwrap().variants, ["táury"]);
+        draft.term = "Next.js".into();
+        draft.variants = vec!["ne\u{301}kst-js 2".into()];
+        assert!(validate(&draft, &[]).is_ok());
     }
 }

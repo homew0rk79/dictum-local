@@ -48,3 +48,13 @@ El tema sigue a Windows. El selector persistente queda para b4. Las pantallas he
 | b1.2 Cápsula | 36 frontend, 119 Rust | Faltaban los parciales y el estado de pulido confirmado | Parcial conservado entre muestras, pulido confirmado y error. 37 frontend, 119 Rust | El punto de entrada abre la cápsula sin montar el shell |
 
 La cápsula usa el idioma automático y conserva los mensajes de diagnóstico del backend. Queda la revisión visual en WebView2.
+
+## b2 · feat/ui-vocabulary
+
+| Tarea | Base | RED | GREEN | Casos adicionales | REFACTOR |
+| --- | --- | --- | --- | --- | --- |
+| b2.1 Vocabulario | 37 frontend | Faltaban la pantalla y la búsqueda en el destino de la barra lateral | Lista, búsqueda, alta, edición, toggle y borrado verificados vía IPC simulado | Colisión ES y variante igual a un término EN conservan el borrador | Se retira Dictionary y se conserva la ruta de vista previa |
+| b2.2 Probar | 40 frontend | Faltaba el campo de texto crudo | `test_vocabulary` recibe el texto y se muestra la corrección de Rust | Segunda frase sin correcciones | El resultado se limpia al editar la frase o cambiar el vocabulario |
+| Extra · puntuación en variantes | 119 Rust de b1 | Rust aceptaba `next.js` como variante y la UI mostraba un error genérico | 119 Rust y 42 frontend | Rechazo de punto y barra, y aceptación de un canónico con punto y una variante con marca combinante, guion y número | Sin cambios |
+
+`npx tsc --noEmit` pasó. Queda la revisión visual en WebView2.
