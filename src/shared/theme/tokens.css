@@ -1,0 +1,30 @@
+:root {
+  color-scheme: light;
+  font-family: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  font-size: 14px;
+  --mono: "Cascadia Mono", Consolas, monospace;
+  --frame: light-dark(#faf9fd, #251e32);
+  --paper: light-dark(#fff, #2c233a);
+  --rail: light-dark(#f1eef8, #20192c);
+  --ink: light-dark(#282237, #f3eafb);
+  --muted: light-dark(#625873, #c0afcf);
+  --line: light-dark(#ddd6e9, #4b3d5e);
+  --soft: light-dark(#f1eafa, #3c2b51);
+  --accent: light-dark(#5a329b, #d3b2ff);
+  --on-accent: light-dark(#fff, #291444);
+  --green: light-dark(#26764b, #87dbab);
+  --danger: light-dark(#a42c4a, #ff9ab1);
+  --console: light-dark(#302044, #392652);
+  --console-ink: light-dark(#fff7ff, #fcf3ff);
+  --radius: 11px;
+  --rail-width: 172px;
+  --page-gutter: 27px;
+  --shadow: 0 2px 8px #19132916;
+}
+
+@media (prefers-color-scheme: dark) {
+  [data-theme="auto"] { color-scheme: dark; }
+}
+
+[data-theme="light"] { color-scheme: light; }
+[data-theme="dark"] { color-scheme: dark; }

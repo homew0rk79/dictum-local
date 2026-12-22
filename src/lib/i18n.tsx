@@ -1,18 +1,17 @@
-import { createContext, useContext, useEffect, type ReactNode } from "react";
-const Locale = createContext("auto");
-export function resolveLocale(language = "auto") { return language === "auto" ? (navigator.language.toLowerCase().startsWith("fr") ? "fr" : "en") : language; }
-export function I18nProvider({ language, children }: { language: string; children: ReactNode }) {
-  const locale = resolveLocale(language);
-  useEffect(() => { document.documentElement.lang = locale; }, [locale]);
-  return <Locale.Provider value={locale}>{children}</Locale.Provider>;
-}
+import { useContext } from "react";
+import { LocaleContext } from "../shared/i18n/I18nProvider";
+import { resolveLocale } from "../shared/i18n/catalog";
+
+export { I18nProvider } from "../shared/i18n/I18nProvider";
+
 export function useI18n(override?: string) {
-  const current = useContext(Locale), locale = resolveLocale(override ?? current);
-  return { locale, t: (english: string, french: string) => locale === "fr" ? french : english };
+  const current = useContext(LocaleContext);
+  // Existing screens keep their English copy until their feature migrates to the catalog.
+  return { locale: resolveLocale(override ?? current), t: (english: string, _legacy: string) => english };
 }
-export function friendlyError(error: unknown, locale: string) {
+export function friendlyError(error: unknown, _locale: string) {
   const message = String(error).replace(/^Error:\s*/, "");
-  const t = (en: string, fr: string) => locale === "fr" ? fr : en;
+  const t = (en: string, _legacy: string) => en;
   if (/credit|quota|payment|402/i.test(message)) return t("Your key was accepted, but inference credits or spending quota are missing. Add credits in your provider account, or choose a local model.", "Votre clé est reconnue, mais le compte manque de crédits ou de quota. Ajoutez des crédits chez le fournisseur ou choisissez un modèle local.");
   if (/key rejected|invalid.key|401|403/i.test(message)) return t("This key was rejected. Check the key, permissions and account region.", "Cette clé est refusée. Vérifiez la clé, ses permissions et la région du compte.");
   if (/no speech|empty_audio/i.test(message)) return t("No speech was detected. Check the microphone meter and speak closer to the microphone.", "Aucune parole détectée. Vérifiez le niveau du micro et rapprochez-vous.");

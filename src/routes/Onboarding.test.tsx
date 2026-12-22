@@ -96,9 +96,10 @@ describe("guided onboarding", () => {
     fireEvent.click(within(title.closest("article")!).getByRole("button", { name: "Use this model" }));
     await waitFor(() => expect(screen.getByRole("button", { name: /^continue/i })).toBeEnabled());
   });
-  it("supports a French setup without mixing spoken and interface language", async () => {
-    render(<Onboarding initial={{ ...initial(), uiLanguage: "fr", language: "en" }} onComplete={vi.fn()} />);
-    expect(screen.getByRole("heading", { name: /comment voulez-vous/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /explorer les autres options/i })).toBeInTheDocument();
+  it("switches the interface language during setup", () => {
+    render(<Onboarding initial={initial()} onComplete={vi.fn()} />);
+    fireEvent.change(screen.getByRole("combobox", { name: "Interface language" }), { target: { value: "es" } });
+    expect(screen.getByRole("combobox", { name: "Idioma de la interfaz" })).toHaveValue("es");
+    expect(document.documentElement.lang).toBe("es");
   });
 });

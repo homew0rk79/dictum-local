@@ -2,7 +2,7 @@ import type { AppSettings, BootstrapData } from "./types";
 import providers from "../../src-tauri/catalog/providers.json";
 
 export const defaultSettings: AppSettings = {
-  uiLanguage: "auto",
+  uiLanguage: "es",
   setupVerified: false,
   providerModels: {},
   providerEndpoints: {},

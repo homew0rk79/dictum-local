@@ -116,7 +116,7 @@ pub struct AppSettings {
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
-            ui_language: "auto".into(),
+            ui_language: "es".into(),
             setup_verified: false,
             provider_models: Default::default(),
             provider_endpoints: Default::default(),
@@ -276,6 +276,9 @@ impl ProviderManifest {
 /// live typing can't work in hold-to-talk - the held modifiers turn typed characters into
 /// shortcuts - so that pairing resolves in favour of a shortcut behavior live mode can use.
 fn normalize(mut settings: AppSettings) -> AppSettings {
+    if settings.ui_language == "fr" {
+        settings.ui_language = "es".into();
+    }
     if settings.realtime.enabled && settings.hotkey.mode == "hold" {
         settings.hotkey.mode = "toggle".into();
     }
@@ -672,7 +675,7 @@ impl Store {
             self.provider(id)?;
         }
         anyhow::ensure!(
-            matches!(settings.ui_language.as_str(), "auto" | "en" | "fr"),
+            matches!(settings.ui_language.as_str(), "auto" | "en" | "es" | "fr"),
             "unsupported interface language"
         );
         for endpoint in settings.provider_endpoints.values() {
@@ -837,10 +840,23 @@ mod tests {
     }
 
     #[test]
+    fn supports_spanish_and_reads_legacy_french_as_spanish() {
+        let (store, directory) = test_store();
+        let mut settings = AppSettings::default();
+        for (saved, expected) in [("es", "es"), ("fr", "es"), ("en", "en")] {
+            settings.ui_language = saved.into();
+            store.save_settings(&settings).unwrap();
+            assert_eq!(store.settings().unwrap().ui_language, expected);
+        }
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
     fn defaults_are_private() {
         let s = AppSettings::default();
         assert!(!s.history.store_audio);
         assert!(s.zero_retention);
+        assert_eq!(s.ui_language, "es");
     }
     #[test]
     fn local_backup_requires_explicit_cloud_consent_and_live_model_capability() {

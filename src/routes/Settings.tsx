@@ -11,6 +11,8 @@ import { checkHotkey, runSync, saveSettings } from "../lib/bridge";
 import { displayShortcut, friendlyShortcutError, shortcutFromKeyEvent } from "../lib/hotkey";
 import type { AppSettings, AudioDevice, ProviderManifest } from "../lib/types";
 
+import { useT } from "../shared/i18n/I18nProvider";
+
 const LANGUAGES = [["auto", "Auto-detect / code-switch"], ["en", "English"], ["fr", "Français"], ["es", "Español"], ["de", "Deutsch"], ["it", "Italiano"], ["pt", "Português"], ["nl", "Nederlands"], ["ar", "العربية"], ["hi", "हिन्दी"], ["ja", "日本語"], ["zh", "中文"]];
 const CUSTOM_MODEL = "__custom__";
 
@@ -21,6 +23,7 @@ const LIVE_SAFE_MODES = ["toggle", "doubleTap"];
 export default function Settings({ initial, providers, devices, apiKeyHints, onSaved }: { initial: AppSettings; providers: ProviderManifest[]; devices: AudioDevice[]; apiKeyHints: Record<string, string>; onSaved: () => Promise<void> }) {
   const [settings, setSettings] = useState(initial);
   const { t } = useI18n(settings.uiLanguage);
+  const languageT = useT(settings.uiLanguage);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
   const [dirty, setDirty] = useState(false);
@@ -100,11 +103,11 @@ export default function Settings({ initial, providers, devices, apiKeyHints, onS
   };
 
   return <div className="page">
-    <header className="page-header compact"><div><p className="eyebrow">{t("Make it yours", "À votre façon")}</p><h1>{t("Settings", "Réglages")}</h1><p>{t("Changes stay on this device. API keys live only in your OS keychain.", "Vos réglages restent sur cet appareil. Vos clés sont conservées dans le coffre de Windows.")}</p></div><div>{saveError ? <p className="field-error settings-error">{saveError}</p> : null}<Button variant={dirty ? "primary" : "secondary"} busy={saving} disabled={!dirty && !saving} onClick={() => void save()}>{dirty ? <><Save size={16} />{t("Save changes", "Enregistrer")}</> : <><CheckCircle2 size={16} />{t("Saved", "Enregistré")}</>}</Button></div></header>
+    <header className="page-header compact"><div><p className="eyebrow">{t("Make it yours", "À votre façon")}</p><h1>{languageT("nav.settings")}</h1><p>{t("Changes stay on this device. API keys live only in your OS keychain.", "Vos réglages restent sur cet appareil. Vos clés sont conservées dans le coffre de Windows.")}</p></div><div>{saveError ? <p className="field-error settings-error">{saveError}</p> : null}<Button variant={dirty ? "primary" : "secondary"} busy={saving} disabled={!dirty && !saving} onClick={() => void save()}>{dirty ? <><Save size={16} />{t("Save changes", "Enregistrer")}</> : <><CheckCircle2 size={16} />{t("Saved", "Enregistré")}</>}</Button></div></header>
 
     <div className="settings-stack">
       <Card><div className="setting-heading"><CloudCog /><div><h2>{t("Transcription", "Transcription")}</h2><p>{t("Choose a service, an installed model, or your own server.", "Choisissez un service, un mod\u00e8le install\u00e9 ou votre serveur.")}</p></div></div>
-        <div className="form-grid"><Field label={t("Interface language", "Langue de l'interface")}><Select value={settings.uiLanguage} onChange={e => patch("uiLanguage", e.target.value as AppSettings["uiLanguage"])}><option value="auto">{t("System language", "Langue du syst\u00e8me")}</option><option value="en">English</option><option value="fr">{"Fran\u00e7ais"}</option></Select></Field><Field label={t("Spoken language", "Langue parl\u00e9e")}><Select value={settings.language} onChange={e => patch("language", e.target.value)}>{LANGUAGES.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</Select></Field></div>
+        <div className="form-grid"><Field label={languageT("language.label")}><Select value={settings.uiLanguage} onChange={e => patch("uiLanguage", e.target.value as AppSettings["uiLanguage"])}><option value="auto">{languageT("language.auto")}</option><option value="es">Español</option><option value="en">English</option></Select></Field><Field label={t("Spoken language", "Langue parl\u00e9e")}><Select value={settings.language} onChange={e => patch("language", e.target.value)}>{LANGUAGES.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</Select></Field></div>
         <ConnectionPanel settings={settings} providers={providers} apiKeyHints={apiKeyHints} onChange={next => { setSettings(next); setDirty(true); }} />
       </Card>
 
