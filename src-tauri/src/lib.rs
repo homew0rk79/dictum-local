@@ -11,6 +11,7 @@ pub mod inject;
 pub mod keychain;
 mod live_cleanup;
 mod model_commands;
+mod settings_migration;
 pub mod store;
 pub mod sync;
 pub mod transcribe;
@@ -44,9 +45,13 @@ pub fn run() {
             std::process::exit(1);
         }
     };
-    let settings = store.settings().unwrap_or_default();
+    let loaded_settings = store.settings();
     // Non-critical: never let history maintenance stop the app from starting.
-    let _ = store.purge_history(settings.history.retention_days);
+    if let Ok(settings) = &loaded_settings {
+        let _ = store.purge_history(settings.history.retention_days);
+    }
+    let settings_available = loaded_settings.is_ok();
+    let settings = loaded_settings.unwrap_or_default();
 
     tauri::Builder::default()
         .manage(AppState::new(store))
@@ -81,12 +86,12 @@ pub fn run() {
             // app's back - reinstalling (the uninstaller removes it), moving the executable,
             // or another tool clearing it - would leave the setting reading "on" forever while
             // nothing actually launched at startup.
-            if settings.autostart {
-                // Re-assert unconditionally rather than only when the entry looks missing:
-                // that also repoints an entry left at an old executable path.
-                let _ = autostart::enable();
-            } else if autostart::is_enabled() {
-                let _ = autostart::disable();
+            if settings_available {
+                if settings.autostart {
+                    let _ = autostart::enable();
+                } else if autostart::is_enabled() {
+                    let _ = autostart::disable();
+                }
             }
             if std::env::args().any(|arg| arg == "--hidden") {
                 if let Some(window) = app.get_webview_window("main") {

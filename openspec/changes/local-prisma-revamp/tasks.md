@@ -82,8 +82,8 @@ Archivos: `src/features/{settings,onboarding}/*`, `App.tsx` (gating). Tests: `np
 ## c — `feat/settings-migration` (base: b4; ~250)
 
 Archivos: `src-tauri/src/settings_migration.rs`, `store.rs`, `tests/fixtures/legacy-cloud-config.json`. Tests: `-TestRust`.
-- [ ] c.1 RED+GREEN función pura: `settings_schema`<2 → offline, modelo válido/primer instalado/`whisper-base`, `realtime.model`→`nemotron-streaming`, `fr`→`auto`, pulido `enabled=pasteAtEnd=(a||b)`, conserva onboarding/setupVerified. Specs settings-migration "Configurado en la nube", "Modelo local no instalado", "Idioma francés", "Pulido unificado".
-- [ ] c.2 Parse tolerante (Value → fallback `config.json` → claves por separado; onboarding desde `Value`; persistir solo si éxito). Specs "Persistencia", "Fixture legacy", "Datos intactos".
+- [x] c.1 RED+GREEN función pura: `settings_schema`<2 → offline, modelo válido/primer instalado/`whisper-base`, `realtime.model`→`nemotron-streaming`, `fr`→`auto`, pulido `enabled=pasteAtEnd=(a||b)`, conserva onboarding/setupVerified. Specs settings-migration "Configurado en la nube", "Modelo local no instalado", "Idioma francés", "Pulido unificado".
+- [x] c.2 Parse tolerante (Value → fallback `config.json` → claves por separado; onboarding desde `Value`; persistir solo si éxito). Specs "Persistencia", "Fixture legacy", "Datos intactos".
 
 ## d1 — `chore/remove-cloud-stt` (base: c; ~1,500, dividir o `size:exception`)
 

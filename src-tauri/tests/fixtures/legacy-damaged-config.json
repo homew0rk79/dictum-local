@@ -1,0 +1,7 @@
+{
+  "onboardingComplete": true,
+  "setupVerified": true,
+  "history": { "retentionDays": "broken" },
+  "liveCleanup": { "enabled": false, "pasteAtEnd": true, "inlineDraft": true },
+  "futureField": { "ignored": true }
+}

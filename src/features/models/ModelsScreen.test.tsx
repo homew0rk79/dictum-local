@@ -56,9 +56,11 @@ it("shows the active model and a failed download, then imports and selects the m
   await waitFor(() => expect(onSelected).toHaveBeenCalledWith(expect.objectContaining({ model: "whisper-base" })));
 });
 
-it("prompts for a missing active model and allows downloading it", async () => {
+it("lets the user dismiss a missing-model notice and still download the model", async () => {
   setup("whisper-base");
   expect(await screen.findByText("Install the selected model or choose another.")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+  expect(screen.queryByText("Install the selected model or choose another.")).not.toBeInTheDocument();
   expect(row("Whisper Base").getByRole("button", { name: "Download" })).toBeEnabled();
 });
 

@@ -109,6 +109,7 @@ export const catalog = {
   "models.loading": { es: "Cargando modelos…", en: "Loading models…" },
   "models.active": { es: "En uso", en: "In use" },
   "models.missing": { es: "Instala el modelo seleccionado o elige otro.", en: "Install the selected model or choose another." },
+  "models.dismiss": { es: "Cerrar aviso", en: "Dismiss" },
   "models.download": { es: "Descargar", en: "Download" },
   "models.resume": { es: "Reanudar", en: "Resume" },
   "models.pause": { es: "Pausar", en: "Pause" },
