@@ -700,8 +700,6 @@ fn infer(engine: &mut Engine, audio: &[u8], opts: &TranscribeOpts) -> Result<Tra
     Ok(Transcript {
         text,
         language: opts.language.clone(),
-        cost_usd: Some(0.0),
-        segments: Vec::new(),
     })
 }
 pub struct NativeProvider {

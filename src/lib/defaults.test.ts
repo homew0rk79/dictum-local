@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import { defaultSettings } from "./defaults";
 
 describe("privacy-preserving defaults", () => {
-  it("never stores audio", () => {
-    expect(defaultSettings.history.storeAudio).toBe(false);
+  it("omits retired settings from the browser bootstrap defaults", () => {
+    for (const setting of ["history", "snippetsVerbatim", "sync"]) {
+      expect(defaultSettings).not.toHaveProperty(setting);
+    }
   });
 
   it("defaults to the local batch and Live models", () => {

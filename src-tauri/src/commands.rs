@@ -13,9 +13,9 @@ use crate::audio::{AudioDevice, AudioRecorder};
 use crate::focus::{self, FocusedApp};
 use crate::format;
 use crate::live_cleanup::{self, Preview, PreviewState, Ticket};
-use crate::store::{AppSettings, DictionaryTerm, HistoryItem, Snippet, Store};
+use crate::store::{AppSettings, DictionaryTerm, Store};
 use crate::transcribe::{native::NativeProvider, TranscribeError, TranscribeOpts};
-use crate::{autostart, hotkey, inject, sync, vocabulary};
+use crate::{autostart, hotkey, inject, vocabulary};
 
 pub struct AppState {
     pub store: Store,
@@ -75,7 +75,6 @@ pub struct BootstrapData {
     settings: AppSettings,
     devices: Vec<AudioDevice>,
     dictionary: Vec<DictionaryTerm>,
-    snippets: Vec<Snippet>,
     version: &'static str,
 }
 
@@ -100,7 +99,6 @@ pub fn bootstrap(state: State<'_, AppState>) -> Result<BootstrapData, String> {
         settings,
         devices: AudioRecorder::devices().unwrap_or_default(),
         dictionary: state.store.dictionary().map_err(display)?,
-        snippets: state.store.snippets().map_err(display)?,
         version: env!("CARGO_PKG_VERSION"),
     })
 }
@@ -150,10 +148,6 @@ pub fn save_settings(
     {
         invalidate_live_cleanup(&app, &state);
     }
-    state
-        .store
-        .purge_history(settings.history.retention_days)
-        .map_err(display)?;
     Ok(())
 }
 
@@ -527,11 +521,8 @@ async fn process_capture(
         .take()
         .filter(|_| capture.realtime_complete);
     let mut raw_parts = Vec::new();
-    let mut segments = Vec::new();
-    let mut history_model = settings.model.clone();
     if let Some(text) = realtime_text.filter(|text| !text.trim().is_empty()) {
         raw_parts.push(text);
-        history_model = settings.realtime.model.clone();
     }
     let used_realtime = !raw_parts.is_empty();
     if paste_polished {
@@ -543,40 +534,14 @@ async fn process_capture(
         &[]
     };
     // Native inference is serialized. Keep recording parts in order and stop on cancellation.
-    let mut offset = 0.0;
     for chunk in chunks {
         let transcript = tokio::select! {
             _ = cancellation.cancelled() => return Err(TranscribeError::Cancelled.into()),
             result = provider.transcribe(chunk, &options) => result.context("transcription part failed")?,
         };
-        segments.extend(transcript.segments.into_iter().map(|mut segment| {
-            if let Some(object) = segment.as_object_mut() {
-                object.insert("chunkOffsetSeconds".into(), serde_json::json!(offset));
-            }
-            segment
-        }));
-        offset += chunk.duration_ms as f64 / 1000.0;
         raw_parts.push(transcript.text);
     }
     let (raw, fixed) = correct_transcript(&raw_parts, &entries);
-    let keep_inserted = |text: &str| -> Result<()> {
-        if settings.history.enabled {
-            state.store.history_details(&HistoryItem {
-                id: 0,
-                text: text.to_owned(),
-                raw_text: Some(raw.clone()),
-                app_bundle: Some(target.name.clone()),
-                audio_ms: capture.duration_ms as i64,
-                cost_usd: 0.0,
-                cost_known: true,
-                segments: segments.clone(),
-                model: history_model.clone(),
-                created_at: 0,
-            })?;
-            state.store.purge_history(settings.history.retention_days)?;
-        }
-        Ok(())
-    };
     if paste_polished {
         let cleanup_started = Instant::now();
         if !publish_live_cleanup(app, &cleanup_ticket, Preview::Pending) {
@@ -662,9 +627,7 @@ async fn process_capture(
             Preview::Unpasted { text: text.clone() }
         };
         publish_live_cleanup(app, &cleanup_ticket, preview);
-        if inserted {
-            keep_inserted(&text)?;
-        } else if !text.is_empty() {
+        if !inserted && !text.is_empty() {
             // The user switched windows while we were processing: never type into whatever
             // has focus now, but leave the text on the clipboard so Ctrl+V recovers it.
             let _ = inject::copy(&text);
@@ -674,13 +637,11 @@ async fn process_capture(
     let live_typed = state.realtime_live.lock().unwrap().take();
     match (&live_typed, used_realtime) {
         // Realtime already typed a draft at the cursor. Apply the final correction once.
-        // Snippets are only expanded on the batch insertion path.
         (Some(live), true) => {
             let text = fixed.text.clone();
             if live != &text {
                 inject::live_update(live, &text)?;
             }
-            keep_inserted(&text)?;
             if settings.live_cleanup.enabled && settings.realtime.enabled {
                 spawn_live_cleanup(
                     app,
@@ -694,29 +655,34 @@ async fn process_capture(
         }
         // Realtime typed a partial transcript live, then failed before finishing, so `raw` came
         // from batch transcription instead and doesn't match what's on screen. Remove the stale
-        // partial text and let the normal path insert the complete result, rather than leaving
-        // the document short while history records the full sentence.
+        // partial text so batch can insert the complete result.
         (Some(live), false) => {
             let _ = inject::live_update(live, "");
         }
         _ => {}
     }
-    let final_text = batch_text(&state.store, &fixed.text)?;
+    finish_batch(
+        raw,
+        fixed,
+        &settings.injection,
+        &cancellation,
+        inject::inject,
+    )
+}
+
+fn finish_batch(
+    raw: String,
+    fixed: vocabulary::Outcome,
+    mode: &str,
+    cancellation: &CancellationToken,
+    insert: impl FnOnce(&str, &str) -> Result<()>,
+) -> Result<LastDictation> {
     if cancellation.is_cancelled() {
         return Err(TranscribeError::Cancelled.into());
     }
-    inject::inject(&final_text, &settings.injection)?;
-    keep_inserted(&final_text)?;
+    insert(&fixed.text, mode)?;
+    let final_text = fixed.text.clone();
     Ok(LastDictation::new(raw, fixed, final_text, false, true))
-}
-
-fn batch_text(store: &Store, corrected: &str) -> Result<String> {
-    let snippets: Vec<_> = store
-        .snippets()?
-        .into_iter()
-        .map(|s| (s.trigger, s.expansion))
-        .collect();
-    Ok(format::expand_snippets(corrected, &snippets).0)
 }
 
 fn enabled_terms(entries: &[vocabulary::Entry]) -> Vec<String> {
@@ -966,14 +932,6 @@ fn spawn_live_cleanup(
 }
 
 #[tauri::command]
-pub fn get_history(state: State<'_, AppState>, search: String) -> Result<Vec<HistoryItem>, String> {
-    state.store.history(&search).map_err(display)
-}
-#[tauri::command]
-pub fn delete_history(state: State<'_, AppState>, id: Option<i64>) -> Result<(), String> {
-    state.store.delete_history(id).map_err(display)
-}
-#[tauri::command]
 pub fn copy_text(text: String) -> Result<(), String> {
     inject::copy(&text).map_err(display)
 }
@@ -1000,39 +958,6 @@ pub fn learn_correction(
     }
     Ok(learned)
 }
-#[tauri::command]
-pub fn save_snippet(
-    state: State<'_, AppState>,
-    id: Option<i64>,
-    trigger: String,
-    expansion: String,
-) -> Result<(), String> {
-    state
-        .store
-        .save_snippet(id, trigger.trim(), expansion.trim())
-        .map_err(display)
-}
-#[tauri::command]
-pub fn remove_snippet(state: State<'_, AppState>, id: i64) -> Result<(), String> {
-    state.store.remove_snippet(id).map_err(display)
-}
-#[tauri::command]
-pub async fn run_sync(
-    state: State<'_, AppState>,
-    direction: String,
-    password: String,
-    auth_password: Option<String>,
-) -> Result<(), String> {
-    let settings = state.store.settings().map_err(display)?.sync;
-    let auth = auth_password.as_deref().filter(|value| !value.is_empty());
-    let result = match direction.as_str() {
-        "push" => sync::push(&state.store, &settings, &password, auth).await,
-        "pull" => sync::pull(&state.store, &settings, &password, auth).await,
-        _ => Err(anyhow::anyhow!("invalid sync direction")),
-    };
-    result.map_err(display)
-}
-
 #[tauri::command]
 pub fn open_permissions(kind: String) -> Result<(), String> {
     let url = if kind == "microphone" {
@@ -1381,15 +1306,6 @@ mod tests {
         assert_eq!(fixed, preview(&store, &raw).unwrap());
         assert_eq!(fixed.text, "abre Claude Code ahora");
         assert_eq!(fixed.applied.len(), 1);
-        assert_eq!(
-            batch_text(&store, &fixed.text).unwrap(),
-            "abre Claude Code ahora"
-        );
-        store.save_snippet(None, "ahora", "cuando termine").unwrap();
-        assert_eq!(
-            batch_text(&store, &fixed.text).unwrap(),
-            "abre Claude Code cuando termine"
-        );
         let cleanup = format::polish_live_cleanup(
             &fixed.text,
             "Abre cloud code ahora.",
@@ -1402,6 +1318,80 @@ mod tests {
         assert_eq!(preview(&store, &raw).unwrap().text, raw);
         assert!(enabled_terms(&repo::list(&store).unwrap()).is_empty());
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn batch_inserts_corrected_text_and_leaves_legacy_data_untouched() {
+        use crate::vocabulary::{repo, Draft};
+
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let store = Store::in_directory(&dir).unwrap();
+        let connection = store.connection().unwrap();
+        connection
+            .execute_batch(
+                "CREATE TABLE IF NOT EXISTS history (text TEXT, created_at INTEGER);
+                 CREATE TABLE IF NOT EXISTS snippets (trigger TEXT, expansion TEXT);
+                 INSERT INTO history (text, created_at) VALUES ('old dictation', 42);
+                 INSERT INTO snippets (trigger, expansion) VALUES ('ahora', 'cuando termine');",
+            )
+            .unwrap();
+        repo::save(
+            &store,
+            &Draft {
+                term: "Claude Code".into(),
+                variants: vec!["cloud code".into()],
+                enabled: true,
+                ..Draft::default()
+            },
+        )
+        .unwrap();
+        let (raw, fixed) = correct_transcript(
+            &["abre cloud code ahora".into()],
+            &repo::list(&store).unwrap(),
+        );
+        let mut inserted = None;
+        let dictation = finish_batch(
+            raw,
+            fixed,
+            "keystroke",
+            &CancellationToken::new(),
+            |text, mode| {
+                inserted = Some((text.to_owned(), mode.to_owned()));
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            inserted,
+            Some(("abre Claude Code ahora".into(), "keystroke".into()))
+        );
+        assert_eq!(dictation.raw, "abre cloud code ahora");
+        assert_eq!(dictation.final_text, "abre Claude Code ahora");
+        assert!(dictation.inserted && !dictation.polished);
+        let history = connection
+            .query_row("SELECT count(*), min(text) FROM history", [], |row| {
+                Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+            })
+            .unwrap();
+        assert_eq!(history, (1, "old dictation".into()));
+        drop(connection);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn cancelled_batch_does_not_insert() {
+        let cancellation = CancellationToken::new();
+        cancellation.cancel();
+        let (raw, fixed) = correct_transcript(&["hola".into()], &[]);
+        let error = finish_batch(raw, fixed, "clipboard", &cancellation, |_, _| {
+            panic!("a cancelled dictation must not insert")
+        })
+        .err()
+        .expect("expected cancellation");
+        assert!(matches!(
+            error.downcast_ref::<TranscribeError>(),
+            Some(TranscribeError::Cancelled)
+        ));
     }
 
     #[test]

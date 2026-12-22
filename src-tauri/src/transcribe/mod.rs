@@ -19,10 +19,7 @@ pub struct TranscribeOpts {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Transcript {
     pub text: String,
-    pub cost_usd: Option<f64>,
     pub language: Option<String>,
-    #[serde(default)]
-    pub segments: Vec<serde_json::Value>,
 }
 
 #[derive(Debug, Error)]

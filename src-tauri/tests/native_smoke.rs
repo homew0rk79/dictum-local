@@ -49,7 +49,6 @@ async fn native_batch_engines_and_preloaded_streaming_engine_transcribe_real_aud
             result.text.to_lowercase().contains("country"),
             "{id} recognized the reference speech"
         );
-        assert_eq!(result.cost_usd, Some(0.0));
         if id == "whisper-tiny" {
             let cancelled = TranscribeOpts {
                 cancellation: CancellationToken::new(),

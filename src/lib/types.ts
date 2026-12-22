@@ -14,12 +14,9 @@ export interface AppSettings {
   microphoneId: string | null;
   injection: InjectionMode;
   whisperMode: boolean;
-  snippetsVerbatim: boolean;
-  history: { enabled: boolean; retentionDays: number; storeAudio: false };
   autostart: boolean;
   realtime: { enabled: boolean; model: string; intonationQuestions: boolean };
   liveCleanup: { enabled: boolean; pasteAtEnd: boolean; inlineDraft: boolean; model: string };
-  sync: { enabled: boolean; endpoint: string; username: string };
 }
 
 export interface AudioDevice { id: string; name: string; isDefault: boolean }
