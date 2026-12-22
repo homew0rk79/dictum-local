@@ -58,8 +58,8 @@ Archivos: `src/features/dictation/*`, `overlay.css`, `?window=overlay`. Tests: `
 ## b2 — `feat/ui-vocabulary` (base: b1; ~400)
 
 Archivos: `src/features/vocabulary/*`. Tests: `npm test`.
-- [ ] b2.1 RED+GREEN lista, edición, toggle, borrado; errores `VocabError` traducidos. Spec "Error de colisión".
-- [ ] b2.2 "Probar" llama siempre a `test_vocabulary` (sin matcher en TS). Spec "Probar".
+- [x] b2.1 RED+GREEN lista, edición, toggle, borrado; errores `VocabError` traducidos. Spec "Error de colisión".
+- [x] b2.2 "Probar" llama siempre a `test_vocabulary` (sin matcher en TS). Spec "Probar".
 
 ## b3 — `feat/ui-models` (base: b2; ~300)
 

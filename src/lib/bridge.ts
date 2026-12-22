@@ -79,14 +79,6 @@ export async function copyText(text: string): Promise<void> {
   else await navigator.clipboard.writeText(text);
 }
 
-export async function addDictionaryTerm(term: string): Promise<void> {
-  if (isTauri()) await invoke("add_dictionary_term", { term });
-}
-
-export async function removeDictionaryTerm(id: number): Promise<void> {
-  if (isTauri()) await invoke("remove_dictionary_term", { id });
-}
-
 export async function learnCorrection(original: string, corrected: string): Promise<string[]> {
   return isTauri() ? invoke("learn_correction", { original, corrected }) : [];
 }
