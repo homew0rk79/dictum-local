@@ -4,8 +4,27 @@ import type { Key } from "../../shared/i18n/catalog";
 import { useT } from "../../shared/i18n/I18nProvider";
 import { isTauri } from "../../shared/ipc/invoke";
 import * as api from "./api";
-import { ImportModel, ModelRow } from "./components/ModelsView";
+import { ImportModel, ModelRow, OllamaPanel } from "./components/ModelsView";
 import "./models.css";
+
+function OllamaSection({ model }: { model: string }) {
+  const [result, setResult] = useState<api.OllamaStatus | null>();
+  const [check, setCheck] = useState(0);
+
+  useEffect(() => {
+    let current = true;
+    api.checkOllama(model).then(
+      status => { if (current) setResult(status); },
+      () => { if (current) setResult(null); },
+    );
+    return () => { current = false; };
+  }, [model, check]);
+
+  return <OllamaPanel result={result} model={model.trim()} onCopy={api.copyText} onCheck={() => {
+    setResult(undefined);
+    setCheck(previous => previous + 1);
+  }} />;
+}
 
 export function ModelsScreen({ settings, onSelected }: { settings: AppSettings; onSelected: (settings: AppSettings) => void }) {
   const t = useT(), desktop = isTauri();
@@ -59,5 +78,6 @@ export function ModelsScreen({ settings, onSelected }: { settings: AppSettings; 
       })}
       {desktop && rows && <ImportModel rows={rows} disabled={busy} onImport={(id, path) => run(id, () => api.importModel(id, path))} />}
     </section>
+    {desktop && <OllamaSection key={settings.liveCleanup.model} model={settings.liveCleanup.model} />}
   </section>;
 }

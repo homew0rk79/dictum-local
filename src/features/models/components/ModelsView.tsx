@@ -1,8 +1,55 @@
 import { useState } from "react";
-import { AudioLines, Download, Radio, Trash2 } from "lucide-react";
+import { AudioLines, Copy, Download, Radio, Trash2 } from "lucide-react";
 import { Button, Field, Input, Select } from "../../../components/Ui";
 import type { DownloadProgress, ModelStatus } from "../../../lib/types";
 import { useT } from "../../../shared/i18n/I18nProvider";
+import type { OllamaStatus } from "../api";
+
+function OllamaPull({ model, onCopy }: { model: string; onCopy: (text: string) => Promise<void> }) {
+  const t = useT();
+  const [copied, setCopied] = useState<boolean>();
+  const command = `ollama pull ${model}`;
+
+  return <>
+    <p>{t("models.ollamaPull")}</p>
+    <div className="ollama-command"><code>{command}</code>
+      <button type="button" className="icon-button" aria-label={t("models.ollamaCopy")}
+        onClick={() => void onCopy(command).then(() => setCopied(true), () => setCopied(false))}>
+        <Copy size={16} aria-hidden />
+      </button>
+    </div>
+    {copied !== undefined && <p role="status">{t(copied ? "models.ollamaCopied" : "models.ollamaCopyError")}</p>}
+  </>;
+}
+
+export function OllamaPanel({ result, model, onCopy, onCheck }: {
+  result: OllamaStatus | null | undefined; model: string;
+  onCopy: (text: string) => Promise<void>; onCheck: () => void;
+}) {
+  const t = useT();
+  const needsLocalMode = result !== null && result !== undefined && result.local_only !== true;
+  const checking = result === undefined;
+
+  return <section className="card ollama-panel" aria-label="Ollama">
+    <h2>Ollama</h2>
+    {result === null && <p role="alert">{t("models.ollamaError")}</p>}
+    {result && !result.reachable && <>
+      <p role="status">{t("models.ollamaOffline")}</p>
+      <a className="text-link" href="https://ollama.com/download/windows" target="_blank" rel="noreferrer">
+        {t("models.ollamaDownload")}
+      </a>
+    </>}
+    {result?.reachable && needsLocalMode && <p role="alert">{t("models.ollamaCloud")}</p>}
+    {needsLocalMode && <p>{t("models.ollamaLocalMode")}</p>}
+    {result?.reachable && !result.model && <p role="alert">{t("models.ollamaInvalid")}</p>}
+    {result?.reachable && result.model_present && !needsLocalMode &&
+      <p className="ollama-installed" role="status">{t("models.ollamaInstalled", { model })}</p>}
+    {result?.reachable && result.model && !result.model_present && <OllamaPull model={model} onCopy={onCopy} />}
+    <Button variant="secondary" busy={checking} aria-busy={checking} onClick={onCheck}>
+      {t("models.ollamaCheck")}
+    </Button>
+  </section>;
+}
 
 export function ModelRow({ row, active, progress, disabled, onDownload, onPause, onRemove, onSelect }: {
   row: ModelStatus; active: boolean; progress?: DownloadProgress; disabled: boolean;
