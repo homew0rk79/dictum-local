@@ -5,7 +5,7 @@ use std::{
 
 use anyhow::{Context, Result};
 use directories::ProjectDirs;
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -331,7 +331,7 @@ impl Store {
         Self::from_directories(directory, directory)
     }
 
-    fn connection(&self) -> Result<Connection> {
+    pub(crate) fn connection(&self) -> Result<Connection> {
         let connection = Connection::open(&self.path)?;
         connection.pragma_update(None, "journal_mode", "WAL")?;
         connection.pragma_update(None, "foreign_keys", "ON")?;
@@ -339,30 +339,49 @@ impl Store {
     }
 
     fn migrate(&self) -> Result<()> {
-        self.connection()?.execute_batch(
+        let mut connection = self.connection()?;
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        transaction.execute_batch(
             "CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS dictionary (id INTEGER PRIMARY KEY, term TEXT NOT NULL UNIQUE COLLATE NOCASE, created_at INTEGER NOT NULL, source TEXT NOT NULL DEFAULT 'manual');
              CREATE TABLE IF NOT EXISTS snippets (id INTEGER PRIMARY KEY, trigger TEXT NOT NULL UNIQUE COLLATE NOCASE, expansion TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS history (id INTEGER PRIMARY KEY, text TEXT NOT NULL, raw_text TEXT, app_bundle TEXT, audio_ms INTEGER NOT NULL DEFAULT 0, cost_usd REAL NOT NULL DEFAULT 0, model TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL);
              CREATE INDEX IF NOT EXISTS idx_history_created ON history(created_at DESC);"
         )?;
-        let connection = self.connection()?;
-        let mut stmt = connection.prepare("PRAGMA table_info(history)")?;
+        let mut stmt = transaction.prepare("PRAGMA table_info(history)")?;
         let columns: Vec<String> = stmt
             .query_map([], |row| row.get(1))?
             .collect::<rusqlite::Result<_>>()?;
+        drop(stmt);
         if !columns.iter().any(|c| c == "cost_known") {
-            connection.execute(
+            transaction.execute(
                 "ALTER TABLE history ADD COLUMN cost_known INTEGER NOT NULL DEFAULT 0",
                 [],
             )?;
         }
         if !columns.iter().any(|c| c == "segments_json") {
-            connection.execute(
+            transaction.execute(
                 "ALTER TABLE history ADD COLUMN segments_json TEXT NOT NULL DEFAULT '[]'",
                 [],
             )?;
         }
+        let version: i64 =
+            transaction.pragma_query_value(None, "user_version", |row| row.get(0))?;
+        if version == 0 {
+            transaction.execute_batch(
+                "ALTER TABLE dictionary ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1;
+                 ALTER TABLE dictionary ADD COLUMN note TEXT NOT NULL DEFAULT '';
+                 CREATE TABLE vocabulary_variant (
+                    id INTEGER PRIMARY KEY,
+                    term_id INTEGER NOT NULL REFERENCES dictionary(id) ON DELETE CASCADE,
+                    variant TEXT NOT NULL,
+                    norm TEXT NOT NULL UNIQUE
+                 );
+                 CREATE INDEX idx_vocabulary_variant_term ON vocabulary_variant(term_id);",
+            )?;
+            transaction.pragma_update(None, "user_version", 1)?;
+        }
+        transaction.commit()?;
         Ok(())
     }
 
@@ -753,6 +772,68 @@ mod tests {
         let directory =
             std::env::temp_dir().join(format!("dictum-store-test-{}", uuid::Uuid::new_v4()));
         (Store::in_directory(&directory).unwrap(), directory)
+    }
+
+    #[test]
+    fn migrates_legacy_vocabulary_once_and_cascades_deletion() {
+        let directory = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        fs::create_dir_all(&directory).unwrap();
+        Connection::open(directory.join("dictum.sqlite3"))
+            .unwrap()
+            .execute_batch(
+                "CREATE TABLE dictionary (id INTEGER PRIMARY KEY, term TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                    created_at INTEGER NOT NULL, source TEXT NOT NULL DEFAULT 'manual');
+                 INSERT INTO dictionary VALUES (2, 'Tauri', 42, 'manual'),
+                    (5, 'Claude Code', 43, 'import'), (9, 'Whisper', 44, 'manual');",
+            )
+            .unwrap();
+
+        for _ in 0..2 {
+            let store = Store::in_directory(&directory).unwrap();
+            let connection = store.connection().unwrap();
+            let version: i64 = connection
+                .pragma_query_value(None, "user_version", |r| r.get(0))
+                .unwrap();
+            assert_eq!(version, 1);
+            assert_eq!(store.dictionary().unwrap().len(), 3);
+            for (id, term, created_at, source) in [
+                (2_i64, "Tauri", 42_i64, "manual"),
+                (5, "Claude Code", 43, "import"),
+                (9, "Whisper", 44, "manual"),
+            ] {
+                let preserved: bool = connection.query_row(
+                    "SELECT term = ?2 AND created_at = ?3 AND source = ?4 AND enabled = 1 AND note = ''
+                     FROM dictionary WHERE id = ?1",
+                    params![id, term, created_at, source],
+                    |r| r.get(0),
+                ).unwrap();
+                assert!(preserved, "legacy row {id} changed");
+            }
+        }
+
+        let store = Store::in_directory(&directory).unwrap();
+        let connection = store.connection().unwrap();
+        connection
+            .execute(
+                "INSERT INTO vocabulary_variant (term_id, variant, norm)
+                 VALUES (5, 'Cloud Code', 'cloud code'), (5, 'Clod Code', 'clod code')",
+                [],
+            )
+            .unwrap();
+        assert!(connection
+            .execute(
+                "INSERT INTO vocabulary_variant (term_id, variant, norm)
+                 VALUES (2, 'cloud code', 'cloud code')",
+                []
+            )
+            .is_err());
+        store.remove_dictionary(5).unwrap();
+        let remaining: i64 = connection
+            .query_row("SELECT COUNT(*) FROM vocabulary_variant", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(remaining, 0);
+        drop(connection);
+        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]

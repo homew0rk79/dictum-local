@@ -1,0 +1,49 @@
+﻿schema: spec-driven
+
+context: |
+  Project: dictum (Tauri 2 desktop app, Windows only) - local-first system-wide voice dictation.
+  Stack: React 19 + TypeScript 5.9 + Vite 6 (src/), Rust 2021 backend (src-tauri/, crates dictum_lib, dictum, dictum-cli).
+  Testing: Vitest 4 + Testing Library + jsdom (frontend, 25 tests); cargo test (Rust lib).
+  Quality: tsc --noEmit (via npm run build), cargo fmt --check, cargo clippy -D warnings (CI).
+  Repo: D:\Proyectos\dictum-local-publicacion (git). Rust env needs portable toolchain wrapper.
+
+strict_tdd: true
+
+testing:
+  strict_tdd: true
+  frontend:
+    runner: vitest
+    command: npm test
+    coverage: false
+  rust:
+    command: powershell -File D:\Proyectos\transcriptor-prueba\build-repo.ps1 -TestRust
+    note: sets portable toolchain, runs `cargo test --locked --lib` in src-tauri; plain cargo does not work on this machine
+  layers: {unit: true, integration: true, e2e: false}
+  quality:
+    linter: "cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings"
+    type_checker: "tsc --noEmit"
+    formatter: "cargo fmt --manifest-path src-tauri/Cargo.toml -- --check"
+
+rules:
+  proposal:
+    - Include rollback plan for risky changes
+  specs:
+    - Use Given/When/Then for scenarios
+    - Use RFC 2119 keywords (MUST, SHALL, SHOULD, MAY)
+  design:
+    - Document architecture decisions with rationale
+  tasks:
+    - Group by phase, use hierarchical numbering
+    - Keep tasks completable in one session
+  apply:
+    - Follow existing code patterns
+    - Do not run builds; user rule
+    tdd: true
+    test_command: "npm test"
+    rust_test_command: "powershell -File D:\\Proyectos\\transcriptor-prueba\\build-repo.ps1 -TestRust"
+  verify:
+    test_command: "npm test"
+    build_command: ""
+    coverage_threshold: 0
+  archive:
+    - Warn before merging destructive deltas

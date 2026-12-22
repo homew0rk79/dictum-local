@@ -13,6 +13,7 @@ mod live_cleanup;
 pub mod store;
 pub mod sync;
 pub mod transcribe;
+pub mod vocabulary;
 
 use std::sync::atomic::Ordering;
 

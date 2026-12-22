@@ -1,0 +1,19 @@
+# Progreso de implementación de local-prisma-revamp
+
+## a1 · `feat/vocab-engine`
+
+Completadas a1.1–a1.4. Queda a1.5, CRUD de vocabulario, fuera del presupuesto de cambios de esta rama.
+
+| Tarea | Base | RED | GREEN | Casos adicionales | REFACTOR |
+| --- | --- | --- | --- | --- | --- |
+| a1.1 `vocabulary/normalize.rs` | 110 aprobadas | `E0432`, faltaba `normalize` | 111 aprobadas | Ñ precompuesta y descompuesta, marcas `Mc` y `Me` preservadas | Sin cambios |
+| a1.2 `vocabulary/matcher.rs` | 112 aprobadas | `E0432`, faltaban `Entry` y `apply` | 113 aprobadas | Límites, alternativa más larga, entradas desactivadas, offsets y una pasada | 113 aprobadas |
+| a1.3 `vocabulary/validate.rs` | 113 aprobadas | `E0432`, faltaban `Draft`, `VocabError` y `validate` | 114 aprobadas | Códigos serializados, colisiones propias y ajenas, límite y deduplicación | 114 aprobadas |
+| a1.4 `store.rs` | 111 aprobadas | `user_version` devolvió 0, 1 fallo | 112 aprobadas | Reapertura, tres filas conservadas, `norm` único y borrado en cascada | 112 aprobadas tras simplificar la prueba |
+
+Para quitar solo marcas `Mn`, se usa `unicode-general-category` junto a `unicode-normalization`. La migración ejecuta el esquema existente y la actualización a v1 en una transacción inmediata.
+
+### Decisión de alcance
+
+- Se autorizó una pasada determinista sin prohibir solapes. Se conserva el texto sin variantes habilitadas, y las claves de los términos se reservan frente a todas las variantes. La prueba `B C C` → `A B C` verifica que la salida no vuelve a recorrerse.
+- El escenario de acentos usa `Taurí`/`táury`. La validación rechaza `Taurí`/`tauri` por colisión con el término propio.
