@@ -120,3 +120,15 @@ Parte 10/11 con size:exception. Se retiraron la sincronizaci?n cifrada, historia
 | d2.3 Dependencias | Cinco dependencias directas exclusivas de sync | Los cinco usos directos estaban en sync.rs | Cargo regener? el lockfile con el toolchain port?til. Pasaron todos los destinos Rust | Cambio estructural del manifiesto. La verificaci?n usa el lockfile en modo --locked | Tauri y reqwest resuelven sus dependencias transitivas |
 
 Se retiraron aes-gcm, argon2, rand, base64 y url como dependencias directas. Pasaron 93 pruebas de biblioteca, 2 de integraci?n CLI, 36 de frontend, la comprobaci?n de tipos, cargo fmt y git diff --check. La prueba nativa con audio real compil? y qued? omitida porque requiere los modelos fijados y un WAV. Sigue pendiente la documentaci?n de e.1 y la importaci?n de carpetas extra?das de b3.1.
+
+## b3.1 · `feat/model-folder-import`
+
+| Tarea | Base | RED | GREEN | REFACTOR |
+| --- | --- | --- | --- | --- |
+| b3.1 Importación desde disco | 93 Rust y 36 frontend | Rust devolvía un error del sistema ante una ruta inexistente y creaba el destino dentro de una fuente solapada. ES/EN carecían del campo y los mensajes para carpetas. | 95 Rust y 38 frontend. Carpeta válida, incompleta, vacía, inexistente y solapada, hash de Whisper, reintento y estado instalado en ES/EN. | El instalador de paquetes verificados se comparte con la descarga una vez completa. El importador usa un directorio temporal propio y conserva los archivos de origen y la descarga parcial. |
+
+La pantalla reutiliza el campo de ruta para aceptar el archivo original o la carpeta que contiene directamente los archivos del modelo seleccionado. Para carpetas ONNX se comprueban los nombres del catálogo y que los archivos requeridos tengan contenido, incluidos los tres archivos del tokenizador Qwen. El catálogo fija el SHA-256 del paquete original y carece de hashes por archivo extraído. Los archivos Whisper conservan la comprobación de tamaño y hash.
+
+La importación copia solo desde una unidad local y rechaza enlaces, uniones de Windows y archivos que requieren descarga. Publica la carpeta administrada después de la copia. Las pruebas usan archivos de muestra e IPC simulado. Queda pendiente probar con modelos reales en WebView2.
+
+Pasaron `npx tsc --noEmit`, `cargo check --locked --all-targets`, Clippy, el chequeo de formato y `git diff --check`.

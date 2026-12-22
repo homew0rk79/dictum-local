@@ -49,7 +49,10 @@ export function ModelsScreen({ settings, onSelected }: { settings: AppSettings; 
     if (!pause) { setBusy(true); setProgress(previous => ({ ...previous, [id]: undefined })); }
     try { await action(); }
     catch (failure) {
-      setError(String(failure).includes("failed verification") ? "models.verifyError" : "models.error");
+      const message = String(failure);
+      if (message === "invalidModelSource") setError("models.invalidModelSource");
+      else if (message === "incompleteModelFolder") setError("models.incompleteModelFolder");
+      else setError(message.includes("failed verification") ? "models.verifyError" : "models.error");
     } finally {
       if (!pause) {
       await refresh();
