@@ -1,5 +1,4 @@
 import type { AppSettings, BootstrapData } from "./types";
-import providers from "../../src-tauri/catalog/providers.json";
 
 export const defaultSettings: AppSettings = {
   uiLanguage: "es",
@@ -37,10 +36,5 @@ export const defaultSettings: AppSettings = {
 
 export const browserBootstrap: BootstrapData = {
   settings: defaultSettings,
-  apiKeyHints: {},
   devices: [{ id: "default", name: "Default microphone", isDefault: true }],
-  dictionary: [],
-  snippets: [],
-  version: "dev",
-  providers,
 };

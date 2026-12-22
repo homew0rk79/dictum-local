@@ -10,7 +10,7 @@ const bridge = vi.hoisted(() => ({
   handler: undefined as ((state: DictationState) => void) | undefined,
 }));
 
-vi.mock("../lib/bridge", () => ({
+vi.mock("../features/dictation/api", () => ({
   listenDictation: async (handler: (state: DictationState) => void) => {
     bridge.handler = handler;
     return () => { bridge.handler = undefined; };

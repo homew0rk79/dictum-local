@@ -76,3 +76,13 @@ La importación existente recibe el paquete original y verifica su SHA-256. La i
 | b3b.1 Estado de Ollama en Modelos | 7 pruebas de Modelos e i18n | Faltaba el comando de descarga. Luego faltaban los avisos de conexión, modo local y errores | 12 aprobadas en Modelos e i18n con IPC simulado | Inicio e instalación en ES, nube activa o sin confirmar, modelo inválido y reintento tras error | Se aisló el estado de copiado por consulta. 49 pruebas de frontend y `npx tsc --noEmit` aprobados |
 
 El panel usa el resultado de `check_ollama` y el modelo de `settings.liveCleanup.model`. Las instrucciones de modo solo local siguen la [documentación de Ollama](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features). Quedan pendientes la revisión visual en WebView2 y la importación de carpetas extraídas de b3.1.
+
+## b4 · feat/ui-settings-onboarding
+
+| Tarea | Base | RED | GREEN | Casos adicionales | REFACTOR |
+| --- | --- | --- | --- | --- | --- |
+| b4.1 Ajustes | 49 pruebas de frontend | Faltaba el control Prisma de micrófono y se podía activar Live sin Nemotron | Ajustes locales, idioma y tema persistidos, Live convierte mantener en alternar | Live avisa y sigue apagado si falta Nemotron | Se comparten los campos de micrófono e idioma con el asistente |
+| b4.2 Onboarding | Ajustes y navegación aprobados | La vista previa omitía el asistente y el flujo heredado dependía de un proveedor | Primera ejecución, micrófono, descarga y selección, Ollama opcional, dictado de prueba y reapertura en Inicio | Un fallo al guardar conserva el asistente y permite reintentar | Se reutilizan el catálogo, el progreso de descarga y el diagnóstico de Ollama |
+| b4.3 Limpieza | 19 pruebas de integración y regresión previas al borrado | Limpieza estructural con pruebas de regresión como base | 36 pruebas de frontend aprobadas tras retirar las rutas y sus pruebas obsoletas | La cápsula y los destinos Prisma existentes siguen cubiertos | Los IPC activos usan los módulos de cada feature |
+
+Pasaron `npm test`, `npx tsc --noEmit` y `git diff --check`. El tema persiste en el almacenamiento del WebView y el idioma se guarda mediante `save_settings`. El dictado de prueba reutiliza la captura de escritorio. Queda pendiente verificar micrófono, atajos, inicio con Windows y dictado en WebView2 real.

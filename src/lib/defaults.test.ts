@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { browserBootstrap, defaultSettings } from "./defaults";
+import { defaultSettings } from "./defaults";
 
 describe("privacy-preserving defaults", () => {
   it("never stores audio and requests zero retention", () => {
@@ -13,7 +13,4 @@ describe("privacy-preserving defaults", () => {
     expect(defaultSettings.formatting.enabled).toBe(false);
   });
 
-  it("ships interchangeable providers", () => {
-    expect(browserBootstrap.providers.map((provider) => provider.id)).toEqual(expect.arrayContaining(["openrouter", "mistral", "local", "offline", "openai", "groq", "deepgram", "elevenlabs", "assemblyai", "soniox"]));
-  });
 });
