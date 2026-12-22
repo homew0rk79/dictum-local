@@ -53,7 +53,7 @@ Archivos: `src/shared/{ipc/invoke.ts,i18n/*,theme/{tokens,base}.css,ui/*}`, `src
 
 Archivos: `src/features/dictation/*`, `overlay.css`, `?window=overlay`. Tests: `npm test`.
 - [x] b1.1 RED+GREEN Inicio (contenedor + presentacionales) con `last-dictation`. Specs "Con correcciones", "Vacío"; "Añadir término desde Inicio" (vocab).
-- [ ] b1.2 OverlayApp/cápsula transparente. Spec "Grabando".
+- [x] b1.2 OverlayApp/cápsula transparente. Spec "Grabando".
 
 ## b2 — `feat/ui-vocabulary` (base: b1; ~400)
 

@@ -117,6 +117,7 @@ export interface LiveCleanupState {
 export interface DictationState {
   phase: DictationPhase;
   recordingStarted?: boolean;
+  polished?: boolean;
   level?: number;
   message?: string;
   text?: string;

@@ -3,12 +3,11 @@ import { I18nProvider } from "./shared/i18n/I18nProvider";
 import { resolveLocale, translate } from "./shared/i18n/catalog";
 import { isPage, type Page } from "./app/Sidebar";
 import { Shell } from "./app/Shell";
-import { saveSettings, bootstrap, isTauri, listenSettingsNavigation, windowLabel } from "./lib/bridge";
+import { saveSettings, bootstrap, isTauri, listenSettingsNavigation } from "./lib/bridge";
 import { ModelsScreen } from "./features/models/ModelsScreen";
 import type { BootstrapData } from "./lib/types";
 import Dictionary from "./routes/Dictionary";
 import { DictationScreen } from "./features/dictation/DictationScreen";
-import Overlay from "./routes/Overlay";
 import Onboarding from "./routes/Onboarding";
 import Settings from "./routes/Settings";
 import dictumLogo from "../logos/Dictum_png.png";
@@ -39,7 +38,6 @@ export default function App() {
     const subscription = listenSettingsNavigation(() => setPage("settings"));
     return () => { void subscription.then(off => off()); };
   }, []);
-  if (windowLabel() === "overlay") return <Overlay />;
   if (!data && error) return <div className="app-loader"><div className="app-error">
     <div className="brand-mark"><img src={dictumLogo} alt="Dictum" /></div>
     <h1>Dictum couldn't start</h1>

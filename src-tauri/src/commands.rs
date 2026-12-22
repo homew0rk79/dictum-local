@@ -616,13 +616,12 @@ pub async fn stop_pipeline(app: AppHandle) -> Result<()> {
             );
             emit(
                 &app,
-                DictationEvent {
-                    phase: "result",
-                    level: None,
-                    message: ready_to_copy.then_some("Text copied. Paste it with Ctrl+V"),
-                    text: Some(&dictation.final_text),
-                    error_code: None,
-                },
+                serde_json::json!({
+                    "phase": "result",
+                    "message": ready_to_copy.then_some("Text copied. Paste it with Ctrl+V"),
+                    "text": &dictation.final_text,
+                    "polished": dictation.polished,
+                }),
             );
             let linger_ms = if ready_to_copy { 4000 } else { 1500 };
             hide_overlay_later(app.clone(), linger_ms, epoch);
@@ -1304,7 +1303,8 @@ async fn run_realtime(
                         let state = app.state::<AppState>();
                         if state.realtime_live_typing.load(Ordering::SeqCst) {
                             append_realtime_text(&state, &transcript);
-                        } else if !state.command_mode.load(Ordering::SeqCst) {
+                        }
+                        if !state.command_mode.load(Ordering::SeqCst) {
                             emit(&app, DictationEvent { phase: "listening", level: None, message: None, text: Some(&transcript), error_code: None });
                         }
                     }
@@ -1314,7 +1314,8 @@ async fn run_realtime(
                         let state = app.state::<AppState>();
                         if state.realtime_live_typing.load(Ordering::SeqCst) {
                             append_realtime_text(&state, &transcript);
-                        } else if !state.command_mode.load(Ordering::SeqCst) {
+                        }
+                        if !state.command_mode.load(Ordering::SeqCst) {
                             emit(&app, DictationEvent { phase: "listening", level: None, message: None, text: Some(&transcript), error_code: None });
                         }
                     }

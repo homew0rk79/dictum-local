@@ -45,3 +45,6 @@ El tema sigue a Windows. El selector persistente queda para b4. Las pantallas he
 | Tarea | Base | RED | GREEN | REFACTOR |
 | --- | --- | --- | --- | --- |
 | b1.1 Inicio | 34 frontend | Faltaba Inicio. El guardado aún no actualizaba Vocabulario | 2 pruebas nuevas. Vacío, evento, crudo y final, copiado, colisión y guardado | La selección se lee del texto crudo al abrir el diálogo. Pruebas y tipos aprobados |
+| b1.2 Cápsula | 36 frontend, 119 Rust | Faltaban los parciales y el estado de pulido confirmado | Parcial conservado entre muestras, pulido confirmado y error. 37 frontend, 119 Rust | El punto de entrada abre la cápsula sin montar el shell |
+
+La cápsula usa el idioma automático y conserva los mensajes de diagnóstico del backend. Queda la revisión visual en WebView2.

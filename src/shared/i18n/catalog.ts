@@ -46,6 +46,10 @@ export const catalog = {
   "dictation.saveError": { es: "No se pudo guardar el término.", en: "Could not save the term." },
   "dictation.invalidTerm": { es: "Revisa la longitud y los caracteres del término o la variante.", en: "Check the length and characters of the term or variant." },
   "dictation.collision": { es: "Ya existe un término o una variante con ese texto.", en: "A term or variant with that text already exists." },
+  "overlay.elapsed": { es: "Tiempo de grabación", en: "Elapsed recording time" },
+  "overlay.cancel": { es: "Esc para cancelar", en: "Esc to cancel" },
+  "overlay.finished": { es: "Dictado terminado", en: "Dictation finished" },
+  "overlay.polished": { es: "Texto pulido", en: "Text polished" },
 } as const satisfies Record<string, Record<Locale, string>>;
 
 export type Key = keyof typeof catalog;
