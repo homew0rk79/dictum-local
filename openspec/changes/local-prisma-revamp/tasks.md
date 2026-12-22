@@ -31,7 +31,7 @@ Archivos: `src-tauri/src/vocabulary/{mod,normalize,matcher,validate,repo}.rs`, `
 - [x] a1.1 RED+GREEN `normalize.rs`: NFD, quitar `Mn`, minúsculas, conservar ñ. Spec: vocabulary "Mayúsculas y acentos".
 - [ ] a1.2 RED+GREEN `matcher.rs`: tokens alfanuméricos, separadores solo espacio/`-`, gana lo más largo, sin solapes, ignora desactivadas, devuelve `Applied` (offsets en bytes). Specs: "Reemplazo básico", "Límites de palabra", "Gana la más larga", "Entrada deshabilitada", "Idempotencia".
 - [ ] a1.3 RED+GREEN `validate.rs`: `VocabError` (serde `code`), límite 80 bytes, `<>=`/control, dedupe de variantes. Specs: "Término duplicado", "Colisión de variante", "Variante igual a un término".
-- [ ] a1.4 RED+GREEN migración `PRAGMA user_version` 0→1 en transacción: `enabled`, `note`, tabla `vocabulary_variant` (`norm UNIQUE`, cascada, índice). Test con `Store::in_directory`. Specs: "Migrar base existente", "Borrado en cascada".
+- [x] a1.4 RED+GREEN migración `PRAGMA user_version` 0→1 en transacción: `enabled`, `note`, tabla `vocabulary_variant` (`norm UNIQUE`, cascada, índice). Test con `Store::in_directory`. Specs: "Migrar base existente", "Borrado en cascada".
 - [ ] a1.5 `repo.rs`: list/save (validación + transacción)/delete/toggle.
 - Aceptación: todos los escenarios de `specs/vocabulary` salvo pipeline/"Probar"/"Añadir desde Inicio" pasan.
 
