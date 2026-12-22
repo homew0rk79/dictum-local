@@ -10,6 +10,7 @@ pub mod hotkey;
 pub mod inject;
 pub mod keychain;
 mod live_cleanup;
+mod model_commands;
 pub mod store;
 pub mod sync;
 pub mod transcribe;
@@ -101,6 +102,8 @@ pub fn run() {
             commands::save_settings,
             commands::save_api_key,
             commands::validate_api_key,
+            model_commands::select_model,
+            live_cleanup::check_ollama,
             commands::list_local_models,
             commands::download_local_model,
             commands::pause_local_model,

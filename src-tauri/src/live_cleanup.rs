@@ -135,13 +135,55 @@ async fn clean_inner(model: &str, raw: &str, dictionary: &[String]) -> Result<Li
     Ok(polish_live_cleanup(raw, output, dictionary))
 }
 
-async fn checked_model(model: &str) -> Result<(Client, String)> {
-    let model = local_model_name(model).context("invalid local model name")?;
-    let client = Client::builder()
+fn loopback_client() -> reqwest::ClientBuilder {
+    Client::builder()
         .connect_timeout(Duration::from_secs(2))
         .redirect(Policy::none())
         .no_proxy()
-        .build()?;
+}
+
+#[derive(Serialize)]
+pub(crate) struct OllamaStatus {
+    reachable: bool,
+    local_only: Option<bool>,
+    model_present: bool,
+    models: Vec<String>,
+    model: Option<String>,
+}
+
+#[tauri::command]
+pub(crate) async fn check_ollama(model: String) -> Result<OllamaStatus, String> {
+    let client = loopback_client()
+        .timeout(Duration::from_secs(2))
+        .build()
+        .map_err(|error| error.to_string())?;
+    let (status, tags) = tokio::join!(
+        response_json(client.get(format!("{OLLAMA_LOOPBACK}/api/status"))),
+        response_json(client.get(format!("{OLLAMA_LOOPBACK}/api/tags"))),
+    );
+    Ok(ollama_status(
+        status.unwrap_or_default(),
+        tags.unwrap_or_default(),
+        &model,
+    ))
+}
+
+fn ollama_status(status: Value, tags: Value, model: &str) -> OllamaStatus {
+    let local_only = status.pointer("/cloud/disabled").and_then(Value::as_bool);
+    let model = local_model_name(model);
+    let models: Vec<_> = local_models(&tags).map(str::to_owned).collect();
+    OllamaStatus {
+        reachable: local_only.is_some() || tags["models"].is_array(),
+        local_only,
+        model_present: model.as_ref().is_some_and(|name| models.contains(name)),
+        models,
+        model,
+    }
+}
+
+async fn checked_model(model: &str) -> Result<(Client, String)> {
+    let model = local_model_name(model).context("invalid local model name")?;
+    let client = loopback_client().build()?;
 
     let status = response_json(client.get(format!("{OLLAMA_LOOPBACK}/api/status"))).await?;
     ensure!(
@@ -222,20 +264,47 @@ fn has_no_remote_model(value: &Value) -> bool {
         })
 }
 
-fn is_installed_local_model(tags: &Value, model: &str) -> bool {
-    tags["models"].as_array().is_some_and(|models| {
-        models.iter().any(|entry| {
-            let name = entry["model"].as_str().or_else(|| entry["name"].as_str());
-            name == Some(model)
-                && entry["size"].as_u64().is_some_and(|size| size > 0)
-                && has_no_remote_model(entry)
+fn local_models(tags: &Value) -> impl Iterator<Item = &str> {
+    tags["models"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| {
+            if entry["size"].as_u64().is_some_and(|size| size > 0) && has_no_remote_model(entry) {
+                entry["model"]
+                    .as_str()
+                    .or_else(|| entry["name"].as_str())
+                    .filter(|name| local_model_name(name).is_some())
+            } else {
+                None
+            }
         })
-    })
+}
+
+fn is_installed_local_model(tags: &Value, model: &str) -> bool {
+    local_models(tags).any(|name| name == model)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn status_distinguishes_unreachable_missing_and_installed() {
+        let model = "qwen3:4b-instruct-2507-q4_K_M";
+        let unavailable = ollama_status(Value::Null, Value::Null, model);
+        assert!(!unavailable.reachable && !unavailable.model_present);
+        assert_eq!(unavailable.local_only, None);
+        let tags = json!({"models":[]});
+        let missing = ollama_status(json!({"cloud":{"disabled":false}}), tags, model);
+        assert!(missing.reachable && !missing.model_present);
+        assert_eq!(missing.local_only, Some(false));
+        let tags = json!({"models":[{"name":model,"size":10}]});
+        let installed = ollama_status(json!({"cloud":{"disabled":true}}), tags, model);
+        assert!(installed.reachable && installed.model_present);
+        assert_eq!(installed.local_only, Some(true));
+        assert_eq!(installed.models, vec![model]);
+    }
 
     #[test]
     fn only_current_ticket_can_publish_after_invalidation() {
