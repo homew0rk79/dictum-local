@@ -9,8 +9,6 @@ export const catalog = {
   "nav.label": { es: "Navegación principal", en: "Main navigation" },
   "language.label": { es: "Idioma de la interfaz", en: "Interface language" },
   "language.auto": { es: "Idioma del sistema", en: "System language" },
-  "startup.error": { es: "No se pudo iniciar Dictum", en: "Dictum couldn't start" },
-  "startup.retry": { es: "Reintentar", en: "Retry" },
   "setup.prompt": { es: "Completa la configuración con un dictado de prueba.", en: "Finish setup with a successful test dictation." },
   "setup.resume": { es: "Completar configuración", en: "Finish setup" },
 } as const satisfies Record<string, Record<Locale, string>>;

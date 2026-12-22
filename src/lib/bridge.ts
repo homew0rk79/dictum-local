@@ -1,17 +1,18 @@
 import { invoke } from "@tauri-apps/api/core";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type { UnlistenFn } from "@tauri-apps/api/event";
+import { invoke as invokeWithFallback, isTauri, listen } from "../shared/ipc/invoke";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { browserBootstrap } from "./defaults";
 import type { AppSettings, BootstrapData, DictationState, HistoryItem, ProviderManifest, ModelStatus, DownloadProgress, ConnectionCheck, LocalModel, LiveCleanupState } from "./types";
 
-export const isTauri = () => "__TAURI_INTERNALS__" in window;
+export { isTauri };
 
 export async function bootstrap(): Promise<BootstrapData> {
-  return isTauri() ? invoke("bootstrap") : browserBootstrap;
+  return invokeWithFallback("bootstrap", undefined, () => browserBootstrap);
 }
 
 export async function saveSettings(settings: AppSettings): Promise<void> {
-  if (isTauri()) await invoke("save_settings", { settings });
+  await invokeWithFallback("save_settings", { settings }, () => undefined);
 }
 
 export async function saveApiKey(provider: string, apiKey: string): Promise<void> {
@@ -32,7 +33,7 @@ export async function downloadLocalModel(id: string): Promise<void> { if (isTaur
 export async function pauseLocalModel(id: string): Promise<void> { if (isTauri()) await invoke("pause_local_model", { id }); }
 export async function deleteLocalModel(id: string): Promise<void> { if (isTauri()) await invoke("delete_local_model", { id }); }
 export async function listenModelProgress(handler: (event: DownloadProgress) => void): Promise<UnlistenFn> {
-  return isTauri() ? listen<DownloadProgress>("model:progress", e => handler(e.payload)) : () => undefined;
+  return listen<DownloadProgress>("model:progress", e => handler(e.payload));
 }
 export async function refreshProviderCatalog(): Promise<ProviderManifest[]> { return isTauri() ? invoke("refresh_provider_catalog") : browserBootstrap.providers; }
 
@@ -117,7 +118,6 @@ export async function openPermissions(kind: "microphone"): Promise<void> {
 }
 
 export async function listenDictation(handler: (state: DictationState) => void): Promise<UnlistenFn> {
-  if (!isTauri()) return () => undefined;
   return listen<DictationState>("dictation:state", (event) => handler(event.payload));
 }
 
@@ -126,11 +126,10 @@ export async function getLiveCleanup(): Promise<LiveCleanupState | null> {
 }
 
 export async function listenLiveCleanup(handler: () => void): Promise<UnlistenFn> {
-  return isTauri() ? listen("live-cleanup-state", handler, { target: "main" }) : () => undefined;
+  return listen("live-cleanup-state", handler, { target: "main" });
 }
 
 export async function listenSettingsNavigation(handler: () => void): Promise<UnlistenFn> {
-  if (!isTauri()) return () => undefined;
   return listen("navigation:settings", handler);
 }
 

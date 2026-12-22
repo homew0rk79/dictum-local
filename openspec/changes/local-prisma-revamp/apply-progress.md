@@ -35,4 +35,7 @@ a2.4 queda abierta para otro PR por el presupuesto de revisión. El sync heredad
 
 | Tarea | Base | RED | GREEN | REFACTOR |
 | --- | --- | --- | --- | --- |
-| b0.1 Catálogo ES/EN | 25 frontend, 118 Rust | Faltaba el catálogo y Rust rechazaba guardar `es` | 30 frontend, 119 Rust. Idioma automático, fallback, claves completas y persistencia de ES comprobados | Compatibilidad con el valor persistido `fr`; se resuelve a ES |
+| b0.1 Catálogo ES/EN | 25 frontend, 118 Rust | Faltaba el catálogo y Rust rechazaba guardar `es` | 30 frontend, 119 Rust. Idioma automático, fallback, claves completas y persistencia de ES comprobados | Se comprueba la lectura de `fr` heredado como ES |
+| b0.2 Shell, tema e IPC | 30 frontend | Faltaban el shell y el envoltorio IPC | 34 frontend. Navegación, destino activo, catálogo local y fallback IPC | Las pruebas pasan tras reutilizar el catálogo heredado |
+
+El tema sigue a Windows. El selector persistente queda para b4. Las pantallas heredadas conservan el texto en inglés hasta su migración. Quedan por mover el bootstrap de `src/App.tsx` y los controles compartidos. La activación de modelos desde Modelos corresponde a b3.
