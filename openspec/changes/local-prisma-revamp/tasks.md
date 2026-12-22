@@ -46,7 +46,7 @@ Archivos: `vocabulary/commands.rs`, `src-tauri/src/lib.rs`, `commands.rs` (proce
 ## b0 — `feat/ui-foundation` (base: a2; ~300)
 
 Archivos: `src/shared/{ipc/invoke.ts,i18n/*,theme/{tokens,base}.css,ui/*}`, `src/app/{main.tsx,App.tsx,Shell,Sidebar}`. Tests: `npm test`.
-- [ ] b0.1 RED+GREEN i18n tipado (`catalog`, `t`, `auto`→es/en, fallback es). Specs app-shell-ui "Idioma del navegador", "Claves completas" (test de completitud es/en).
+- [x] b0.1 RED+GREEN i18n tipado (`catalog`, `t`, `auto`→es/en, fallback es). Specs app-shell-ui "Idioma del navegador", "Claves completas" (test de completitud es/en).
 - [ ] b0.2 `invoke.ts` envuelto con fallback `isTauri`; tokens Prisma (claro/oscuro/`[data-theme]`); Shell+Sidebar. Spec "Navegación".
 
 ## b1 — `feat/ui-home-capsule` (base: b0; ~350)

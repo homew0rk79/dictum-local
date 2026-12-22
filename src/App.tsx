@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { I18nProvider, resolveLocale } from "./lib/i18n";
+import { I18nProvider } from "./lib/i18n";
+import { resolveLocale, translate } from "./shared/i18n/catalog";
 import Sidebar, { type Page } from "./components/Sidebar";
 import { saveSettings, bootstrap, listenDictation, listenSettingsNavigation, windowLabel } from "./lib/bridge";
 import type { BootstrapData } from "./lib/types";
@@ -48,7 +49,7 @@ export default function App() {
   const previewDashboard = !windowLabel().startsWith("main") ? false : !('__TAURI_INTERNALS__' in window) && new URLSearchParams(location.search).has("preview");
   if (!data.settings.onboardingComplete && !previewDashboard) return <Onboarding providers={data.providers} initial={data.settings} devices={data.devices} apiKeyHints={data.apiKeyHints} onComplete={reload} />;
   return <I18nProvider language={data.settings.uiLanguage}><div className="shell"><Sidebar page={page} onNavigate={setPage} /><main className="content">
-    {!data.settings.setupVerified ? <div className="setup-incomplete" role="status"><span>{resolveLocale(data.settings.uiLanguage) === "fr" ? "Terminez votre configuration avec une dictée de test." : "Finish setup with a successful test dictation."}</span><button className="button secondary" onClick={async () => { await saveSettings({ ...data.settings, onboardingComplete: false }); await reload(); }}>{resolveLocale(data.settings.uiLanguage) === "fr" ? "Terminer la configuration" : "Finish setup"}</button></div> : null}
+    {!data.settings.setupVerified ? <div className="setup-incomplete" role="status"><span>{translate(resolveLocale(data.settings.uiLanguage), "setup.prompt")}</span><button className="button secondary" onClick={async () => { await saveSettings({ ...data.settings, onboardingComplete: false }); await reload(); }}>{translate(resolveLocale(data.settings.uiLanguage), "setup.resume")}</button></div> : null}
     {page === "home" ? <Home providers={data.providers} settings={data.settings} onSaved={reload} /> : null}
     {page === "history" ? <History refreshToken={refresh} onDictionaryChanged={reload} /> : null}
     {page === "dictionary" ? <Dictionary terms={data.dictionary} reload={reload} liveMode={data.settings.realtime.enabled} /> : null}

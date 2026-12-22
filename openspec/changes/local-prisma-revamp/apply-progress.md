@@ -30,3 +30,9 @@ Para quitar solo marcas `Mn`, se usa `unicode-general-category` junto a `unicode
 El evento last-dictation y el getter están disponibles para la ventana principal. La actualización final de Live y la entrega del evento se revisaron en código. Queda pendiente la comprobación en una sesión de escritorio.
 
 a2.4 queda abierta para otro PR por el presupuesto de revisión. El sync heredado de d2 reemplaza el diccionario en las importaciones y puede borrar variantes locales.
+
+## b0 · feat/ui-foundation
+
+| Tarea | Base | RED | GREEN | REFACTOR |
+| --- | --- | --- | --- | --- |
+| b0.1 Catálogo ES/EN | 25 frontend, 118 Rust | Faltaba el catálogo y Rust rechazaba guardar `es` | 30 frontend, 119 Rust. Idioma automático, fallback, claves completas y persistencia de ES comprobados | Compatibilidad con el valor persistido `fr`; se resuelve a ES |

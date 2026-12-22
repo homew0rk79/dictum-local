@@ -1,3 +1,5 @@
+import type { Language } from "../shared/i18n/catalog";
+
 export type ProviderId = "openrouter" | "mistral" | "local" | string;
 export type HotkeyMode = "hold" | "toggle" | "doubleTap";
 export type Tone = "auto" | "formal" | "casual" | "code";
@@ -13,7 +15,7 @@ export interface FormattingSettings {
 }
 
 export interface AppSettings {
-  uiLanguage: "auto" | "en" | "fr";
+  uiLanguage: Language;
   setupVerified: boolean;
   providerModels: Record<string, string>;
   providerEndpoints: Record<string, string>;

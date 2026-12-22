@@ -9,12 +9,15 @@ import { friendlyError, I18nProvider, useI18n } from "../lib/i18n";
 import { displayShortcut, shortcutFromKeyEvent } from "../lib/hotkey";
 import type { AppSettings, AudioDevice, DictationPhase, ProviderManifest } from "../lib/types";
 import dictumLogo from "../../logos/Dictum_png.png";
+import { useT } from "../shared/i18n/I18nProvider";
+
 const EMPTY_HINTS: Record<string, string> = {}, EMPTY_DEVICES: AudioDevice[] = [];
 interface Props { initial: AppSettings; devices?: AudioDevice[]; apiKeyHints?: Record<string, string>; providers?: ProviderManifest[]; onComplete: () => Promise<void> }
 export default function Onboarding({ initial, devices = EMPTY_DEVICES, apiKeyHints = EMPTY_HINTS, providers = browserBootstrap.providers, onComplete }: Props) {
   const [settings, setSettings] = useState(initial), [step, setStep] = useState(() => Math.max(0, Math.min(2, Number(new URLSearchParams(location.search).get("onboardingStep") ?? 0))));
   const [keyHints, setKeyHints] = useState(apiKeyHints);
   const { locale, t } = useI18n(settings.uiLanguage);
+  const languageT = useT(settings.uiLanguage);
   const [connected, setConnected] = useState(Boolean(apiKeyHints[initial.provider])), [busy, setBusy] = useState(false), [error, setError] = useState(""), [capturing, setCapturing] = useState(false), [shortcutStatus, setShortcutStatus] = useState(""), [recording, setRecording] = useState(false), [phase, setPhase] = useState<DictationPhase>("idle"), [level, setLevel] = useState(0), [peak, setPeak] = useState(0), [text, setText] = useState("");
   const stepRef = useRef(step), trialActive = useRef(false); stepRef.current = step;
   useEffect(() => {
@@ -41,7 +44,7 @@ export default function Onboarding({ initial, devices = EMPTY_DEVICES, apiKeyHin
   };
   const labels = [t("Connect", "Connexion"), t("Microphone & shortcut", "Micro et raccourci"), t("First dictation", "Première dictée")], meter = Math.min(1, Math.sqrt(level * 8));
   return <I18nProvider language={settings.uiLanguage}><main className="onboarding onboarding-v2">
-    <header className="onboarding-brand"><div className="brand"><img src={dictumLogo} alt="" width={30} /><strong>Dictum Local</strong></div><Select aria-label={t("Interface language", "Langue de l’interface")} value={settings.uiLanguage} onChange={e => setSettings(s => ({ ...s, uiLanguage: e.target.value as AppSettings["uiLanguage"] }))}><option value="auto">{t("System language", "Langue du système")}</option><option value="en">English</option><option value="fr">Français</option></Select></header>
+    <header className="onboarding-brand"><div className="brand"><img src={dictumLogo} alt="" width={30} /><strong>Dictum Local</strong></div><Select aria-label={languageT("language.label")} value={settings.uiLanguage} onChange={e => setSettings(s => ({ ...s, uiLanguage: e.target.value as AppSettings["uiLanguage"] }))}><option value="auto">{languageT("language.auto")}</option><option value="es">Español</option><option value="en">English</option></Select></header>
     <nav className="stepper" aria-label={t("Setup progress", "Progression de la configuration")}>{labels.map((label, index) => <div key={index} className={index <= step ? "active" : ""} aria-current={index === step ? "step" : undefined}><i>{index < step ? <Check size={12} /> : index + 1}</i><span>{label}</span></div>)}</nav>
     <section className="onboarding-stage"><div className="onboarding-copy">
       {step === 0 ? <><p className="eyebrow">{t("Your voice, everywhere", "Votre voix, partout")}</p><h1>{t("How would you like to use Dictum?", "Comment voulez-vous utiliser Dictum ?")}</h1><p>{t("Choose an easy connection or a model on your computer. You can change it anytime.", "Choisissez une connexion simple ou un modèle sur votre ordinateur. Vous pourrez changer à tout moment.")}</p><ConnectionPanel compact settings={settings} providers={providers} apiKeyHints={keyHints} onKeySaved={(id, hint) => setKeyHints(h => ({ ...h, [id]: hint }))} onChange={change} onConnected={setConnected} /></> : null}
