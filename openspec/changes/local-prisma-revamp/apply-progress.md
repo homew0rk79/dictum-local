@@ -68,3 +68,11 @@ La cápsula usa el idioma automático y conserva los mensajes de diagnóstico de
 | b3.1 Catálogo Prisma | 42 frontend | Faltaban el indicador de modelo en uso y los controles de la pantalla Prisma | 44 frontend. Listado, aviso, progreso, error de verificación, importación de paquete y selección | Se reutilizan los comandos del catálogo y el lector de progreso existentes |
 
 La importación existente recibe el paquete original y verifica su SHA-256. La importación de carpetas extraídas sigue pendiente. El panel de Ollama de b3.2 queda fuera de este PR por el presupuesto de revisión.
+
+## b3b · feat/ui-ollama-panel
+
+| Tarea | Base | RED | GREEN | Casos adicionales | REFACTOR |
+| --- | --- | --- | --- | --- | --- |
+| b3b.1 Estado de Ollama en Modelos | 7 pruebas de Modelos e i18n | Faltaba el comando de descarga. Luego faltaban los avisos de conexión, modo local y errores | 12 aprobadas en Modelos e i18n con IPC simulado | Inicio e instalación en ES, nube activa o sin confirmar, modelo inválido y reintento tras error | Se aisló el estado de copiado por consulta. 49 pruebas de frontend y `npx tsc --noEmit` aprobados |
+
+El panel usa el resultado de `check_ollama` y el modelo de `settings.liveCleanup.model`. Las instrucciones de modo solo local siguen la [documentación de Ollama](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features). Quedan pendientes la revisión visual en WebView2 y la importación de carpetas extraídas de b3.1.

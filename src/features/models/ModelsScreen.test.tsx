@@ -5,24 +5,29 @@ import { listen } from "@tauri-apps/api/event";
 import { afterEach, expect, it, vi } from "vitest";
 import { defaultSettings } from "../../lib/defaults";
 import { I18nProvider } from "../../shared/i18n/I18nProvider";
+import type { OllamaStatus } from "./api";
 import { ModelsScreen } from "./ModelsScreen";
 
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn().mockResolvedValue(() => {}) }));
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
 const row = (name: string) => within(screen.getByText(name, { selector: "strong" }).closest("article")!);
 
-function setup(active = "parakeet-v3") {
+const cleanupModel = "gemma3:4b";
+const ollama = { reachable: true, local_only: true, model_present: false, models: [], model: cleanupModel };
+
+function setup(active = "parakeet-v3", language = "en", status: OllamaStatus = ollama) {
   const catalog = [false, true].map(installed => ({
     model: { id: installed ? "parakeet-v3" : "whisper-base", name: installed ? "Parakeet V3" : "Whisper Base", size: 100, live: false },
     installed, downloaded: 0, downloading: false,
   }));
   const invoke = vi.fn(async (command: string): Promise<unknown> => {
     if (command === "list_local_models") return catalog;
+    if (command === "check_ollama") return status;
   });
-  const updated = { ...defaultSettings, model: active };
+  const updated = { ...defaultSettings, model: active, liveCleanup: { ...defaultSettings.liveCleanup, model: cleanupModel } };
   const onSelected = vi.fn();
   vi.stubGlobal("__TAURI_INTERNALS__", { invoke });
-  render(<I18nProvider language="en"><ModelsScreen settings={updated} onSelected={onSelected} /></I18nProvider>);
+  render(<I18nProvider language={language}><ModelsScreen settings={updated} onSelected={onSelected} /></I18nProvider>);
   return { catalog, invoke, onSelected };
 }
 
@@ -55,4 +60,49 @@ it("prompts for a missing active model and allows downloading it", async () => {
   setup("whisper-base");
   expect(await screen.findByText("Install the selected model or choose another.")).toBeVisible();
   expect(row("Whisper Base").getByRole("button", { name: "Download" })).toBeEnabled();
+});
+
+it("copies the configured model's pull command and shows the model installed after rechecking", async () => {
+  const { invoke } = setup();
+  expect(await screen.findByText(`ollama pull ${cleanupModel}`)).toBeVisible();
+  expect(invoke).toHaveBeenCalledWith("check_ollama", { model: cleanupModel }, undefined);
+  fireEvent.click(screen.getByRole("button", { name: "Copy command" }));
+  expect(await screen.findByText("Command copied.")).toBeVisible();
+  expect(invoke).toHaveBeenCalledWith("copy_text", { text: `ollama pull ${cleanupModel}` }, undefined);
+
+  invoke.mockResolvedValueOnce({ ...ollama, model_present: true, models: [cleanupModel] });
+  fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+  expect(await screen.findByText(`${cleanupModel} is installed.`)).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Copy command" })).not.toBeInTheDocument();
+});
+
+it("shows Spanish installation, startup and local-only instructions when Ollama is offline", async () => {
+  setup(undefined, "es", { ...ollama, reachable: false, local_only: null });
+  const panel = within(screen.getByRole("region", { name: "Ollama" }));
+  expect(await panel.findByRole("link", { name: "Descargar Ollama para Windows" }))
+    .toHaveAttribute("href", "https://ollama.com/download/windows");
+  expect(panel.getByText(/menú Inicio/)).toBeVisible();
+  expect(panel.getByText(/OLLAMA_NO_CLOUD=1/)).toBeVisible();
+  expect(panel.getByRole("button", { name: "Volver a comprobar" })).toBeEnabled();
+});
+
+it.each([false, null])("warns when local-only status is %s even if the model is installed", async local_only => {
+  setup(undefined, "en", { ...ollama, local_only, model_present: true, models: [cleanupModel] });
+  const panel = within(screen.getByRole("region", { name: "Ollama" }));
+  expect(await panel.findByRole("alert")).toHaveTextContent("Local-only mode is not confirmed.");
+  expect(panel.getByText(/OLLAMA_NO_CLOUD=1/)).toBeVisible();
+  expect(panel.queryByText(`${cleanupModel} is installed.`)).not.toBeInTheDocument();
+});
+
+it("offers a retry when checking fails and omits the pull command for an invalid model", async () => {
+  const { invoke } = setup();
+  await screen.findByText(`ollama pull ${cleanupModel}`);
+  const retry = screen.getByRole("button", { name: "Check again" });
+  invoke.mockRejectedValueOnce("IPC failure");
+  fireEvent.click(retry);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Could not check Ollama.");
+  invoke.mockResolvedValueOnce({ ...ollama, model: null });
+  fireEvent.click(retry);
+  expect(await screen.findByRole("alert")).toHaveTextContent("The configured cleanup model is not a valid local Ollama model.");
+  expect(screen.queryByRole("button", { name: "Copy command" })).not.toBeInTheDocument();
 });
