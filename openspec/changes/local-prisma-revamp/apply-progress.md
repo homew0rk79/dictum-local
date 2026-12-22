@@ -17,3 +17,9 @@ Para quitar solo marcas `Mn`, se usa `unicode-general-category` junto a `unicode
 
 - Se autorizó una pasada determinista sin prohibir solapes. Se conserva el texto sin variantes habilitadas, y las claves de los términos se reservan frente a todas las variantes. La prueba `B C C` → `A B C` verifica que la salida no vuelve a recorrerse.
 - El escenario de acentos usa `Taurí`/`táury`. La validación rechaza `Taurí`/`tauri` por colisión con el término propio.
+
+## a2 · feat/vocab-pipeline
+
+| Tarea | Base | RED | GREEN | Casos adicionales | REFACTOR |
+| --- | --- | --- | --- | --- | --- |
+| a1.5 CRUD SQLite | 114 aprobadas | Faltaban las funciones del repositorio | 116 aprobadas | Metadatos legacy, variantes deduplicadas, toggle, cascada y edición rechazada sin cambios | Sin cambios |

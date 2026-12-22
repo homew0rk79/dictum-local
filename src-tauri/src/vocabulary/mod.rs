@@ -1,5 +1,6 @@
 mod matcher;
 mod normalize;
+pub mod repo;
 mod validate;
 
 pub use matcher::apply;
