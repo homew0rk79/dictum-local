@@ -12,16 +12,31 @@ const VALUE_NAME: &str = "Dictum Local";
 const HIDDEN_FLAG: &str = "--hidden";
 
 /// The command Windows should run at login, with the path quoted so spaces survive.
-fn launch_command() -> Result<String> {
-    let exe = std::env::current_exe().context("could not resolve the Dictum executable path")?;
+fn select_command(
+    override_command: Option<String>,
+    executable: impl FnOnce() -> std::io::Result<std::path::PathBuf>,
+) -> Result<String> {
+    if let Some(command) = override_command.filter(|command| !command.is_empty()) {
+        return Ok(command);
+    }
+    let exe = executable().context("could not resolve the Dictum executable path")?;
     Ok(format!("\"{}\" {HIDDEN_FLAG}", exe.display()))
 }
 
+fn launch_command() -> Result<String> {
+    // DICTUM_AUTOSTART_COMMAND lets portable launchers supply the full Run command verbatim.
+    select_command(
+        std::env::var("DICTUM_AUTOSTART_COMMAND").ok(),
+        std::env::current_exe,
+    )
+}
+
 pub fn enable() -> Result<()> {
+    let command = launch_command()?;
     let (key, _) = RegKey::predef(HKEY_CURRENT_USER)
         .create_subkey(RUN_KEY)
         .context("could not open the Windows startup registry key")?;
-    key.set_value(VALUE_NAME, &launch_command()?)
+    key.set_value(VALUE_NAME, &command)
         .context("could not register Dictum to launch at login")
 }
 
@@ -38,8 +53,7 @@ pub fn disable() -> Result<()> {
     }
 }
 
-/// True only when the entry exists *and* points at this executable with the expected flag.
-/// A stale path from a previous install location reports false so it gets rewritten.
+/// True when the Run entry matches the expected launcher or executable command.
 pub fn is_enabled() -> bool {
     let Ok(expected) = launch_command() else {
         return false;
@@ -57,11 +71,20 @@ mod tests {
 
     #[test]
     fn the_launch_command_quotes_paths_so_spaces_survive() {
-        let command = launch_command().unwrap();
-        assert!(command.starts_with('"'), "path must be quoted: {command}");
-        assert!(command.ends_with(&format!("\" {HIDDEN_FLAG}")), "{command}");
-        // Everything between the quotes is the executable, spaces included.
-        let closing = command.rfind('"').unwrap();
-        assert!(command[1..closing].ends_with(".exe"), "{command}");
+        for command in [None, Some(String::new())] {
+            let selected =
+                select_command(command, || Ok(r"C:\Portable Apps\dictum.exe".into())).unwrap();
+            assert_eq!(selected, r#""C:\Portable Apps\dictum.exe" --hidden"#);
+        }
+    }
+
+    #[test]
+    fn preserves_the_portable_launcher_command_verbatim() {
+        let override_command = r#"  powershell.exe -File "C:\Portable Apps\Launch.ps1"  "#;
+        let selected = select_command(Some(override_command.into()), || {
+            panic!("launcher needs no exe path")
+        })
+        .unwrap();
+        assert_eq!(selected, override_command);
     }
 }
