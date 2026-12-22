@@ -113,11 +113,13 @@ impl ModelManager {
         progress: impl Fn(DownloadProgress) + Send + Sync,
     ) -> Result<()> {
         let m = model(id)?;
+        let source = checked_import_path(&source, false)?;
+        let root = checked_import_path(&self.root, true)?;
         anyhow::ensure!(
-            std::fs::metadata(&source)?.len() == m.size,
-            "This file does not match the selected model package. Use the original catalogue file."
+            !source.starts_with(&root) && !root.starts_with(&source),
+            "invalidModelSource"
         );
-        std::fs::create_dir_all(&self.root)?;
+        std::fs::create_dir_all(&root)?;
         let token = CancellationToken::new();
         {
             let mut downloads = self.downloads.lock().expect("downloads");
@@ -127,24 +129,74 @@ impl ModelManager {
             );
             downloads.insert(id.into(), token.clone());
         }
+        let report = model_progress(&m, &progress);
+        let staging = self.root.join(format!("{}.import", uuid::Uuid::new_v4()));
         let result = async {
-            anyhow::ensure!(
-                fs2::available_space(&self.root)?
-                    > m.size * (if m.archive { 4 } else { 3 }) + 64 * 1024 * 1024,
-                "Not enough free disk space to import this model."
-            );
-            let partial = self.root.join(format!("{}.part", m.id));
-            anyhow::ensure!(
-                source.canonicalize()?
-                    != partial.canonicalize().unwrap_or_else(|_| partial.clone()),
-                "Select the original model file, not Dictum's download temporary file."
-            );
-            tokio::fs::copy(source, partial).await?;
-            self.download_inner(&m, &token, &progress).await
+            std::fs::create_dir(&staging)?;
+            let result = self
+                .import_inner(&m, source, &staging, &token, &report)
+                .await;
+            result.and(remove_owned_dir(&self.root, &staging))
         }
         .await;
         self.downloads.lock().expect("downloads").remove(id);
         result
+    }
+    async fn import_inner(
+        &self,
+        m: &LocalModel,
+        mut source: PathBuf,
+        staging: &Path,
+        token: &CancellationToken,
+        report: &(impl Fn(u64, &str) + Send + Sync),
+    ) -> Result<()> {
+        let destination = self.root.join(&m.id);
+        anyhow::ensure!(
+            !destination.join("ready.json").is_file(),
+            "This model is already installed."
+        );
+        if m.archive && source.is_dir() {
+            let model = m.clone();
+            let target = staging.to_owned();
+            let cancel = token.clone();
+            report(0, "installing");
+            let copied = tokio::task::spawn_blocking(move || {
+                copy_model_folder(&model, &source, &target, cancel)
+            })
+            .await?;
+            if token.is_cancelled() {
+                report(0, "paused");
+                return Ok(());
+            }
+            copied?;
+            anyhow::ensure!(
+                !destination.exists(),
+                "The model destination already exists."
+            );
+            activate_directory(staging, &destination)?;
+            report(m.size, "installed");
+            return Ok(());
+        }
+        if source.is_dir() {
+            source.push(&m.files["model"]);
+        }
+        let info = local_import_metadata(&source).context("invalidModelSource")?;
+        anyhow::ensure!(
+            info.is_file() && info.len() == m.size,
+            "This file does not match the selected model package. Use the original catalogue file."
+        );
+        anyhow::ensure!(
+            fs2::available_space(&self.root)?
+                > m.size * (if m.archive { 4 } else { 3 }) + 64 * 1024 * 1024,
+            "Not enough free disk space to import this model."
+        );
+        let package = staging.join("package.part");
+        tokio::fs::copy(source, &package).await?;
+        anyhow::ensure!(
+            tokio::fs::metadata(&package).await?.len() == m.size,
+            "invalidModelSource"
+        );
+        self.install_package(m, package, token, report).await
     }
     async fn download_inner(
         &self,
@@ -165,14 +217,7 @@ impl ModelManager {
             fs2::available_space(&self.root)? > required,
             "Not enough free disk space. Choose a smaller model or free some space."
         );
-        let report = |downloaded, phase: &str| {
-            progress(DownloadProgress {
-                id: m.id.clone(),
-                downloaded,
-                total: m.size,
-                phase: phase.into(),
-            })
-        };
+        let report = model_progress(m, progress);
         if downloaded < m.size {
             let client = reqwest::Client::builder()
                 .connect_timeout(std::time::Duration::from_secs(15))
@@ -230,6 +275,16 @@ impl ModelManager {
             downloaded == m.size,
             "The download was interrupted. Resume it to continue."
         );
+        self.install_package(m, partial, token, &report).await
+    }
+    async fn install_package(
+        &self,
+        m: &LocalModel,
+        partial: PathBuf,
+        token: &CancellationToken,
+        report: &(impl Fn(u64, &str) + Send + Sync),
+    ) -> Result<()> {
+        let downloaded = m.size;
         report(downloaded, "verifying");
         let p = partial.clone();
         let expected = m.sha256.clone();
@@ -244,7 +299,7 @@ impl ModelManager {
             std::fs::remove_file(&partial)?;
             bail!("The downloaded model failed verification. Please download it again.");
         }
-        let staging = self.root.join(format!("{}.extract", m.id));
+        let staging = partial.with_extension("extract");
         remove_owned_dir(&self.root, &staging)?;
         std::fs::create_dir_all(&staging)?;
         if m.archive {
@@ -309,8 +364,9 @@ impl ModelManager {
     }
     pub fn delete(&self, id: &str) -> Result<()> {
         model(id)?;
+        let downloads = self.downloads.lock().expect("downloads");
         anyhow::ensure!(
-            !self.downloads.lock().expect("downloads").contains_key(id),
+            !downloads.contains_key(id),
             "Pause this download before removing the model."
         );
         remove_owned_dir(&self.root, &self.root.join(id))?;
@@ -322,6 +378,132 @@ impl ModelManager {
         Ok(())
     }
 }
+fn model_progress<'a>(
+    m: &'a LocalModel,
+    progress: &'a (impl Fn(DownloadProgress) + Send + Sync),
+) -> impl Fn(u64, &str) + Send + Sync + 'a {
+    |downloaded, phase| {
+        progress(DownloadProgress {
+            id: m.id.clone(),
+            downloaded,
+            total: m.size,
+            phase: phase.into(),
+        })
+    }
+}
+
+fn checked_import_path(source: &Path, allow_missing_leaf: bool) -> Result<PathBuf> {
+    let path = std::path::absolute(source).context("invalidModelSource")?;
+    #[cfg(windows)]
+    {
+        use std::{os::windows::ffi::OsStrExt, path::Prefix};
+        use windows::{core::PCWSTR, Win32::Storage::FileSystem::GetDriveTypeW};
+        anyhow::ensure!(
+            matches!(path.components().next(), Some(Component::Prefix(prefix))
+                if matches!(prefix.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_))),
+            "invalidModelSource"
+        );
+        let drive: PathBuf = path.components().take(2).collect();
+        let drive: Vec<u16> = drive.as_os_str().encode_wide().chain(Some(0)).collect();
+        // Win32 local drive types: removable, fixed, CD-ROM, and RAM disk.
+        anyhow::ensure!(
+            matches!(
+                unsafe { GetDriveTypeW(PCWSTR(drive.as_ptr())) },
+                2 | 3 | 5 | 6
+            ),
+            "invalidModelSource"
+        );
+    }
+    let mut entry = PathBuf::new();
+    let mut components = path.components().peekable();
+    while let Some(component) = components.next() {
+        anyhow::ensure!(component != Component::ParentDir, "invalidModelSource");
+        entry.push(component);
+        if matches!(component, Component::Normal(_)) {
+            if let Err(error) = local_import_metadata(&entry) {
+                if allow_missing_leaf
+                    && components.peek().is_none()
+                    && error
+                        .downcast_ref::<std::io::Error>()
+                        .is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+                {
+                    let parent = path.parent().context("invalidModelSource")?;
+                    return Ok(parent.canonicalize()?.join(component.as_os_str()));
+                }
+                return Err(error).context("invalidModelSource");
+            }
+        }
+    }
+    path.canonicalize().context("invalidModelSource")
+}
+
+fn local_import_metadata(path: &Path) -> Result<std::fs::Metadata> {
+    let metadata = std::fs::symlink_metadata(path)?;
+    anyhow::ensure!(!metadata.file_type().is_symlink(), "invalidModelSource");
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        use windows::Win32::Storage::FileSystem::{
+            FILE_ATTRIBUTE_OFFLINE, FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS,
+            FILE_ATTRIBUTE_RECALL_ON_OPEN, FILE_ATTRIBUTE_REPARSE_POINT,
+        };
+        let rejected = FILE_ATTRIBUTE_OFFLINE
+            | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS
+            | FILE_ATTRIBUTE_RECALL_ON_OPEN
+            | FILE_ATTRIBUTE_REPARSE_POINT;
+        anyhow::ensure!(
+            metadata.file_attributes() & rejected.0 == 0,
+            "invalidModelSource"
+        );
+    }
+    Ok(metadata)
+}
+
+fn copy_model_folder(
+    m: &LocalModel,
+    source: &Path,
+    target: &Path,
+    token: CancellationToken,
+) -> Result<()> {
+    let mut files: Vec<PathBuf> = m
+        .files
+        .iter()
+        .filter(|(key, _)| key.as_str() != "tokenizer")
+        .map(|(_, value)| PathBuf::from(value))
+        .collect();
+    if let Some(tokenizer) = m.files.get("tokenizer") {
+        let metadata =
+            local_import_metadata(&source.join(tokenizer)).context("incompleteModelFolder")?;
+        anyhow::ensure!(metadata.is_dir(), "incompleteModelFolder");
+        std::fs::create_dir(target.join(tokenizer))?;
+        files.extend(
+            ["vocab.json", "merges.txt", "tokenizer_config.json"]
+                .map(|name| Path::new(tokenizer).join(name)),
+        );
+    }
+    for file in &files {
+        let metadata =
+            local_import_metadata(&source.join(file)).context("incompleteModelFolder")?;
+        anyhow::ensure!(
+            metadata.is_file() && metadata.len() > 0,
+            "incompleteModelFolder"
+        );
+    }
+    for file in files {
+        let mut input = CancellableRead {
+            reader: std::fs::File::open(source.join(&file))?,
+            token: token.clone(),
+        };
+        let mut output = std::fs::File::create_new(target.join(file))?;
+        anyhow::ensure!(
+            std::io::copy(&mut input, &mut output)? > 0,
+            "incompleteModelFolder"
+        );
+    }
+    std::fs::write(target.join("ready.json"), serde_json::to_vec(m)?)?;
+    Ok(())
+}
+
 fn copy_verified_installation(source: &Path, destination: &Path) -> Result<()> {
     fn copy_data(source: &Path, destination: &Path) -> Result<()> {
         std::fs::create_dir_all(destination)?;
@@ -856,6 +1038,107 @@ mod tests {
         remove_owned_dir(&root, &root.join("model")).unwrap();
         std::fs::remove_dir(root).unwrap();
     }
+    #[tokio::test]
+    async fn imports_extracted_models_only_when_required_files_are_present() {
+        let root = std::env::temp_dir().join(format!("dictum-import-{}", uuid::Uuid::new_v4()));
+        let source = root.join("source");
+        let models = ModelManager::new(root.join("models"));
+        let m = model("parakeet-v3").unwrap();
+        let installed = || {
+            models
+                .list()
+                .into_iter()
+                .find(|row| row.model.id == m.id)
+                .unwrap()
+                .installed
+        };
+
+        std::fs::create_dir(&root).unwrap();
+        let overlapping = models
+            .import(&m.id, root.clone(), |_| {})
+            .await
+            .unwrap_err();
+        assert_eq!(overlapping.to_string(), "invalidModelSource");
+        assert!(!models.root.exists());
+        let missing = models
+            .import(&m.id, source.clone(), |_| {})
+            .await
+            .unwrap_err();
+        assert_eq!(missing.to_string(), "invalidModelSource");
+        std::fs::create_dir_all(&source).unwrap();
+        for file in m.files.values().filter(|file| *file != "tokens.txt") {
+            std::fs::write(source.join(file), b"weights").unwrap();
+        }
+        let incomplete = models
+            .import(&m.id, source.clone(), |_| {})
+            .await
+            .unwrap_err();
+        assert_eq!(incomplete.to_string(), "incompleteModelFolder");
+        assert!(!installed());
+        std::fs::write(source.join("tokens.txt"), b"").unwrap();
+        assert_eq!(
+            models
+                .import(&m.id, source.clone(), |_| {})
+                .await
+                .unwrap_err()
+                .to_string(),
+            "incompleteModelFolder"
+        );
+        std::fs::write(source.join("tokens.txt"), b"tokens").unwrap();
+        std::fs::write(source.join("ready.json"), b"user file").unwrap();
+        let partial = models.root.join(format!("{}.part", m.id));
+        std::fs::write(&partial, b"partial download").unwrap();
+        models.import(&m.id, source.clone(), |_| {}).await.unwrap();
+        assert!(installed());
+        assert_eq!(
+            std::fs::read(models.root.join(&m.id).join("tokens.txt")).unwrap(),
+            b"tokens"
+        );
+        assert_eq!(std::fs::read(partial).unwrap(), b"partial download");
+        models.delete(&m.id).unwrap();
+        assert_eq!(
+            std::fs::read(source.join("ready.json")).unwrap(),
+            b"user file"
+        );
+        assert_eq!(std::fs::read(source.join("tokens.txt")).unwrap(), b"tokens");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn imports_a_whisper_file_only_if_its_package_hash_matches() {
+        let root = std::env::temp_dir().join(format!("dictum-import-{}", uuid::Uuid::new_v4()));
+        let models = ModelManager::new(root.join("models"));
+        let staging = models.root.join("staging");
+        std::fs::create_dir_all(&staging).unwrap();
+        let source = root.join("original.bin");
+        let mut m = model("whisper-base").unwrap();
+        m.size = 4;
+        m.sha256 = format!("{:x}", Sha256::digest(b"good"));
+        m.url.clear();
+        let token = CancellationToken::new();
+
+        std::fs::write(&source, b"bad!").unwrap();
+        let error = models
+            .import_inner(&m, source.clone(), &staging, &token, &|_, _| {})
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("failed verification"));
+        assert!(!models.root.join(&m.id).exists());
+        assert_eq!(std::fs::read(&source).unwrap(), b"bad!");
+
+        std::fs::write(&source, b"good").unwrap();
+        models
+            .import_inner(&m, source.clone(), &staging, &token, &|_, _| {})
+            .await
+            .unwrap();
+        assert_eq!(
+            std::fs::read(models.root.join(&m.id).join(&m.files["model"])).unwrap(),
+            b"good"
+        );
+        assert_eq!(std::fs::read(&source).unwrap(), b"good");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     #[tokio::test]
     async fn interrupted_download_resumes_and_verifies_before_activation() {
         use std::io::{Read, Write};

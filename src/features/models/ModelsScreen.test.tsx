@@ -45,7 +45,7 @@ it("shows the active model and a failed download, then imports and selects the m
   expect(row("Whisper Base").getByRole("button", { name: "Download" })).toBeEnabled();
   invoke.mockImplementationOnce(async () => { catalog[0].installed = true; });
   fireEvent.click(screen.getByText("Import model"));
-  fireEvent.change(screen.getByLabelText("Model package path"), { target: { value: "C:/Models/ggml-base.bin" } });
+  fireEvent.change(screen.getByLabelText("Model file or folder path"), { target: { value: "C:/Models/ggml-base.bin" } });
   fireEvent.click(screen.getByRole("button", { name: "Verify and import" }));
   const select = await row("Whisper Base").findByRole("button", { name: "Use model" });
   await waitFor(() => expect(select).toBeEnabled());
@@ -62,6 +62,32 @@ it("lets the user dismiss a missing-model notice and still download the model", 
   fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
   expect(screen.queryByText("Install the selected model or choose another.")).not.toBeInTheDocument();
   expect(row("Whisper Base").getByRole("button", { name: "Download" })).toBeEnabled();
+});
+
+it.each([
+  ["en", "Import model", "Model file or folder path", "Verify and import", "invalidModelSource",
+    "Enter the path to an existing model file or folder on a local drive.", "Use model"],
+  ["es", "Importar modelo", "Ruta del archivo o carpeta del modelo", "Verificar e importar", "incompleteModelFolder",
+    "La carpeta no contiene todos los archivos necesarios para el modelo seleccionado.", "Usar modelo"],
+])("imports an extracted folder and explains validation errors in %s", async (language, summary, label, submit, code, message, useModel) => {
+  const { catalog, invoke } = setup(undefined, language);
+  catalog.push({ model: { id: "nemotron-streaming", name: "Nemotron", size: 100, live: true },
+    installed: false, downloaded: 0, downloading: false });
+  fireEvent.click(await screen.findByText(summary));
+  fireEvent.change(screen.getByRole("combobox"), { target: { value: "nemotron-streaming" } });
+  const path = screen.getByLabelText(label);
+  fireEvent.change(path, { target: { value: "C:/Models/Nemotron" } });
+  const button = screen.getByRole("button", { name: submit });
+  invoke.mockRejectedValueOnce(code);
+  fireEvent.click(button);
+  expect(await screen.findByRole("alert")).toHaveTextContent(message);
+  expect(path).toHaveValue("C:/Models/Nemotron");
+  await waitFor(() => expect(button).toBeEnabled());
+  invoke.mockImplementationOnce(async () => { catalog[2].installed = true; });
+  fireEvent.click(button);
+  expect(await row("Nemotron").findByRole("button", { name: useModel })).toBeVisible();
+  expect(invoke).toHaveBeenCalledWith("import_local_model", { id: "nemotron-streaming", path: "C:/Models/Nemotron" }, undefined);
+  expect(invoke.mock.calls.every(([command]) => command !== "download_local_model")).toBe(true);
 });
 
 it("copies the configured model's pull command and shows the model installed after rechecking", async () => {

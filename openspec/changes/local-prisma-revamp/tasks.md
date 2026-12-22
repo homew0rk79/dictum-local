@@ -64,13 +64,13 @@ Archivos: `src/features/vocabulary/*`. Tests: `npm test`.
 ## b3 — `feat/ui-models` (base: b2; ~300)
 
 Archivos: `src/features/models/*`. Tests: `npm test`.
-- [ ] b3.1 RED+GREEN catálogo/estado, descarga, importar, selección vía `select_model`; banner de modelo no instalado. Specs local-models "Listado", "Hash inválido", "Importar", "Modelo no instalado".
+- [x] b3.1 RED+GREEN catálogo/estado, descarga, importar, selección vía `select_model`; banner de modelo no instalado. Specs local-models "Listado", "Hash inválido", "Importar", "Modelo no instalado".
 - [x] b3.2 Estado de Ollama con `check_ollama`, completado en b3b.
 
 ## b3b — `feat/ui-ollama-panel` (base: main después de b3)
 
 - [x] b3b.1 Panel Prisma ES/EN. Detecta Ollama y el modo solo local, muestra el modelo de pulido configurado, permite copiar el comando de descarga y volver a comprobar. Specs local-models «Sin servicio» y «Modelo ausente».
-- La importación de carpetas extraídas sigue pendiente en b3.1.
+- La importación de carpetas extraídas se completó en b3.1.
 
 ## b4 — `feat/ui-settings-onboarding` (base: b3; ~400)
 
