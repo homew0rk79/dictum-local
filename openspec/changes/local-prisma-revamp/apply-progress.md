@@ -23,3 +23,10 @@ Para quitar solo marcas `Mn`, se usa `unicode-general-category` junto a `unicode
 | Tarea | Base | RED | GREEN | Casos adicionales | REFACTOR |
 | --- | --- | --- | --- | --- | --- |
 | a1.5 CRUD SQLite | 114 aprobadas | Faltaban las funciones del repositorio | 116 aprobadas | Metadatos legacy, variantes deduplicadas, toggle, cascada y edición rechazada sin cambios | Sin cambios |
+| a2.1 Comandos Tauri | 116 aprobadas | Faltaba el adaptador de prueba | 118 aprobadas | Paridad con variantes guardadas y desactivadas | 118 aprobadas |
+| a2.2 Dictado | 116 aprobadas | Faltaba la corrección del texto final | 118 aprobadas | Texto crudo preservado y salida de Ollama rechazada por Protected | 118 aprobadas |
+| a2.3 Última dictación | 116 aprobadas | Faltaban el tipo y el estado | 118 aprobadas | Contrato serializado y estado vacío al recrear AppState | 118 aprobadas |
+
+El evento last-dictation y el getter están disponibles para la ventana principal. La actualización final de Live y la entrega del evento se revisaron en código. Queda pendiente la comprobación en una sesión de escritorio.
+
+a2.4 queda abierta para otro PR por el presupuesto de revisión. El sync heredado de d2 reemplaza el diccionario en las importaciones y puede borrar variantes locales.

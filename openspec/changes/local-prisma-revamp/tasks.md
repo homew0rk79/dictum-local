@@ -38,9 +38,9 @@ Archivos: `src-tauri/src/vocabulary/{mod,normalize,matcher,validate,repo}.rs`, `
 ## a2 — `feat/vocab-pipeline` (base: a1; ~300)
 
 Archivos: `vocabulary/commands.rs`, `src-tauri/src/lib.rs`, `commands.rs` (process_capture), `live_cleanup.rs`, `AppState`. Tests: `-TestRust`.
-- [ ] a2.1 Comandos `list_vocabulary`, `save_vocab_entry`, `delete_vocab_entry`, `toggle_vocab_entry`, `test_vocabulary` (misma `apply`). Spec: "Paridad probar/pipeline".
-- [ ] a2.2 Enganche tras `combine_transcript_parts`: `fixed` alimenta `live_cleanup::clean`, `finalize_without_model`, `live_update`, `spawn_live_cleanup`, salida batch; `raw` se conserva. Specs: "Crudo preservado", "Live solo al final", "Pulido no revierte".
-- [ ] a2.3 `last_dictation` en memoria + evento `last-dictation` + `get_last_dictation`. Specs local-dictation "Actualización", "Reinicio".
+- [x] a2.1 Comandos `list_vocabulary`, `save_vocab_entry`, `delete_vocab_entry`, `toggle_vocab_entry`, `test_vocabulary` (misma `apply`). Spec: "Paridad probar/pipeline".
+- [x] a2.2 Enganche tras `combine_transcript_parts`: `fixed` alimenta `live_cleanup::clean`, `finalize_without_model`, `live_update`, `spawn_live_cleanup`, salida batch; `raw` se conserva. Specs: "Crudo preservado", "Live solo al final", "Pulido no revierte".
+- [x] a2.3 `last_dictation` en memoria + evento `last-dictation` + `get_last_dictation`. Specs local-dictation "Actualización", "Reinicio".
 - [ ] a2.4 `check_ollama(model)` (loopback, reutiliza `checked_model`) y `select_model(id)`. Specs local-models "Sin servicio", "Modelo ausente", "Modelo no instalado".
 
 ## b0 — `feat/ui-foundation` (base: a2; ~300)

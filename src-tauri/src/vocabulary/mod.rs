@@ -1,3 +1,4 @@
+pub(crate) mod commands;
 mod matcher;
 mod normalize;
 pub mod repo;
@@ -25,7 +26,7 @@ pub struct Outcome {
     pub applied: Vec<Applied>,
 }
 
-#[derive(Debug, PartialEq, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub struct Applied {
     pub from: String,
     pub to: String,

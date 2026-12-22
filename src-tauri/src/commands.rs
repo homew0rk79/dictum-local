@@ -16,7 +16,7 @@ use crate::format::{self, FormatIntent, FormatProvider};
 use crate::live_cleanup::{self, Preview, PreviewState, Ticket};
 use crate::store::{AppSettings, DictionaryTerm, HistoryItem, ProviderManifest, Snippet, Store};
 use crate::transcribe::{create_provider, TranscribeError, TranscribeOpts};
-use crate::{autostart, hotkey, inject, keychain, sync};
+use crate::{autostart, hotkey, inject, keychain, sync, vocabulary};
 
 pub struct AppState {
     pub store: Store,
@@ -27,6 +27,7 @@ pub struct AppState {
     pub paused: AtomicBool,
     pub target_app: Mutex<Option<FocusedApp>>,
     pub last_inserted: Mutex<Option<String>>,
+    last_dictation: Mutex<Option<LastDictation>>,
     pub last_shortcut: Mutex<Option<Instant>>,
     pub realtime_final: Mutex<Option<String>>,
     pub realtime_done: Mutex<Option<tokio::sync::oneshot::Receiver<()>>>,
@@ -59,6 +60,7 @@ impl AppState {
             paused: AtomicBool::new(false),
             target_app: Mutex::new(None),
             last_inserted: Mutex::new(None),
+            last_dictation: Mutex::new(None),
             last_shortcut: Mutex::new(None),
             realtime_final: Mutex::new(None),
             realtime_done: Mutex::new(None),
@@ -595,9 +597,13 @@ pub async fn stop_pipeline(app: AppHandle) -> Result<()> {
     if state.dictation_epoch.load(Ordering::SeqCst) != epoch {
         return Ok(());
     }
+    if let Ok(dictation) = &result {
+        *state.last_dictation.lock().unwrap() = Some(dictation.clone());
+        let _ = app.emit_to("main", "last-dictation", dictation);
+    }
     state.busy.store(false, Ordering::SeqCst);
     match &result {
-        Ok(text) => {
+        Ok(dictation) => {
             let ready_to_copy = matches!(
                 state.live_cleanup.lock().unwrap().preview.as_ref(),
                 Some(
@@ -614,7 +620,7 @@ pub async fn stop_pipeline(app: AppHandle) -> Result<()> {
                     phase: "result",
                     level: None,
                     message: ready_to_copy.then_some("Text copied. Paste it with Ctrl+V"),
-                    text: Some(text),
+                    text: Some(&dictation.final_text),
                     error_code: None,
                 },
             );
@@ -642,11 +648,54 @@ pub async fn stop_pipeline(app: AppHandle) -> Result<()> {
     result.map(|_| ())
 }
 
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LastDictation {
+    raw: String,
+    corrected: String,
+    final_text: String,
+    applied: Vec<vocabulary::Applied>,
+    polished: bool,
+    inserted: bool,
+    at: i64,
+}
+
+impl LastDictation {
+    fn new(
+        raw: String,
+        fixed: vocabulary::Outcome,
+        final_text: String,
+        polished: bool,
+        inserted: bool,
+    ) -> Self {
+        Self {
+            raw,
+            corrected: fixed.text,
+            final_text,
+            applied: fixed.applied,
+            polished,
+            inserted,
+            at: chrono::Utc::now().timestamp(),
+        }
+    }
+}
+
+#[tauri::command]
+pub fn get_last_dictation(
+    window: tauri::WebviewWindow,
+    state: State<'_, AppState>,
+) -> Option<LastDictation> {
+    if window.label() != "main" {
+        return None;
+    }
+    state.last_dictation.lock().unwrap().clone()
+}
+
 async fn process_capture(
     app: &AppHandle,
     capture: crate::audio::AudioCapture,
     cleanup_ticket: Ticket,
-) -> Result<String> {
+) -> Result<LastDictation> {
     let started = Instant::now();
     let state = app.state::<AppState>();
     let settings = state.store.settings()?;
@@ -658,12 +707,8 @@ async fn process_capture(
         .unwrap()
         .clone()
         .unwrap_or_else(focus::current);
-    let dictionary: Vec<String> = state
-        .store
-        .dictionary()?
-        .into_iter()
-        .map(|item| item.term)
-        .collect();
+    let entries = vocabulary::repo::list(&state.store)?;
+    let dictionary = enabled_terms(&entries);
     let manifest = state
         .store
         .provider(&settings.provider)?
@@ -811,7 +856,7 @@ async fn process_capture(
         raw_parts.push(transcript.text);
         history_model = billed_model;
     }
-    let raw = combine_transcript_parts(&raw_parts);
+    let (raw, fixed) = correct_transcript(&raw_parts, &entries);
     let keep_inserted = |text: &str| -> Result<()> {
         *state.last_inserted.lock().unwrap() = Some(text.to_owned());
         if settings.history.enabled {
@@ -850,14 +895,13 @@ async fn process_capture(
             biased;
             _ = cancellation.cancelled() => return Err(TranscribeError::Cancelled.into()),
             _ = cleanup_ticket.cancellation.cancelled() => return Err(TranscribeError::Cancelled.into()),
-            result = live_cleanup::clean(&settings.live_cleanup.model, &raw, &dictionary) => result,
+            result = live_cleanup::clean(&settings.live_cleanup.model, &fixed.text, &dictionary) => result,
         };
-        // The model never leaves the dictation raw: when it fails, or none of its sentences is
-        // trusted, the text still gets capitals and punctuation deterministically.
+        // If polish fails, add capitals and punctuation to the corrected transcript.
         let (cleanup, failure) = match result {
             Ok(cleanup) => (cleanup, None),
             Err(error) => (
-                format::finalize_without_model(&raw, &dictionary),
+                format::finalize_without_model(&fixed.text, &dictionary),
                 Some(live_cleanup::failure_code(&error)),
             ),
         };
@@ -924,20 +968,18 @@ async fn process_capture(
             // has focus now, but leave the text on the clipboard so Ctrl+V recovers it.
             let _ = inject::copy(&text);
         }
-        return Ok(text);
+        return Ok(LastDictation::new(raw, fixed, text, polished, inserted));
     }
     let live_typed = state.realtime_live.lock().unwrap().take();
     match (&live_typed, used_realtime) {
-        // Realtime already typed its transcript at the cursor as it was spoken, and that
-        // transcript is what `raw` holds. Don't re-insert it, and don't run AI formatting -
-        // formatting rewrites the whole sentence, which can't be applied word-by-word live and
-        // (deleting + retyping everything at the end) is exactly what corrupted the on-screen
-        // text before. AI formatting and snippets are intentionally unavailable on this path.
+        // Realtime already typed a draft at the cursor. Apply the final correction once.
+        // Legacy AI formatting and snippets are unavailable on this path.
         (Some(live), true) => {
-            if live != &raw {
-                inject::live_update(live, &raw)?;
+            let text = fixed.text.clone();
+            if live != &text {
+                inject::live_update(live, &text)?;
             }
-            keep_inserted(&raw)?;
+            keep_inserted(&text)?;
             if settings.live_cleanup.enabled
                 && settings.realtime.enabled
                 && settings.realtime.provider == "offline"
@@ -946,11 +988,11 @@ async fn process_capture(
                     app,
                     cleanup_ticket,
                     settings.live_cleanup.model,
-                    raw.clone(),
+                    text.clone(),
                     dictionary,
                 );
             }
-            return Ok(raw);
+            return Ok(LastDictation::new(raw, fixed, text, false, true));
         }
         // Realtime typed a partial transcript live, then failed before finishing, so `raw` came
         // from batch transcription instead and doesn't match what's on screen. Remove the stale
@@ -967,7 +1009,7 @@ async fn process_capture(
         .into_iter()
         .map(|s| (s.trigger, s.expansion))
         .collect();
-    let (expanded, snippet_fired) = format::expand_snippets(&raw, &snippets);
+    let (expanded, snippet_fired) = format::expand_snippets(&fixed.text, &snippets);
     // When a snippet fires and verbatim insertion is enabled, insert the expansion exactly as
     // configured — skip AI formatting so it can't reword an email, signature, or code block.
     let skip_formatting = snippet_fired && settings.snippets_verbatim;
@@ -1069,7 +1111,7 @@ async fn process_capture(
         inject::inject(&final_text, &settings.injection)?;
     }
     keep_inserted(&final_text)?;
-    Ok(final_text)
+    Ok(LastDictation::new(raw, fixed, final_text, false, true))
 }
 
 /// The local Ollama polish runs for on-device dictation only: live (realtime provider "offline")
@@ -1087,6 +1129,23 @@ fn should_paste_polished(
         batch_provider == "offline"
     };
     !command_mode && local && cleanup_at_end
+}
+
+fn enabled_terms(entries: &[vocabulary::Entry]) -> Vec<String> {
+    entries
+        .iter()
+        .filter(|entry| entry.enabled)
+        .map(|entry| entry.term.clone())
+        .collect()
+}
+
+fn correct_transcript(
+    parts: &[String],
+    entries: &[vocabulary::Entry],
+) -> (String, vocabulary::Outcome) {
+    let raw = combine_transcript_parts(parts);
+    let fixed = vocabulary::apply(&raw, entries);
+    (raw, fixed)
 }
 
 fn combine_transcript_parts(parts: &[String]) -> String {
@@ -1180,14 +1239,9 @@ async fn run_realtime(
     let options = TranscribeOpts {
         model: model.clone(),
         language: (initial_settings.language != "auto").then_some(initial_settings.language),
-        biasing: app
-            .state::<AppState>()
-            .store
-            .dictionary()
-            .unwrap_or_default()
-            .into_iter()
-            .map(|d| d.term)
-            .collect(),
+        biasing: vocabulary::repo::list(&app.state::<AppState>().store)
+            .map(|entries| enabled_terms(&entries))
+            .unwrap_or_default(),
         zero_retention: initial_settings.zero_retention,
         cancellation: cancellation.clone(),
         intonation_questions: initial_settings.realtime.intonation_questions,
@@ -1871,6 +1925,73 @@ mod tests {
             correction_terms("Hello there friend", "Hello friend"),
             Vec::<String>::new()
         );
+    }
+
+    #[test]
+    fn preview_matches_final_capture_and_cleanup_protects_the_correction() {
+        use crate::vocabulary::{commands::preview, repo, Draft};
+
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let store = Store::in_directory(&dir).unwrap();
+        let entry = repo::save(
+            &store,
+            &Draft {
+                term: "Claude Code".into(),
+                variants: vec!["cloud code".into()],
+                enabled: true,
+                ..Draft::default()
+            },
+        )
+        .unwrap();
+        let entries = repo::list(&store).unwrap();
+        let (raw, fixed) =
+            correct_transcript(&["abre cloud".into(), "code ahora".into()], &entries);
+        assert_eq!(raw, "abre cloud code ahora");
+        assert_eq!(fixed, preview(&store, &raw).unwrap());
+        assert_eq!(fixed.text, "abre Claude Code ahora");
+        assert_eq!(fixed.applied.len(), 1);
+        let cleanup = format::polish_live_cleanup(
+            &fixed.text,
+            "Abre cloud code ahora.",
+            &enabled_terms(&entries),
+        );
+        assert_eq!(cleanup.reason, Some("protected"));
+        assert_eq!(cleanup.text, "Abre Claude Code ahora.");
+        assert!(!cleanup.polished());
+        repo::toggle(&store, entry.id, false).unwrap();
+        assert_eq!(preview(&store, &raw).unwrap().text, raw);
+        assert!(enabled_terms(&repo::list(&store).unwrap()).is_empty());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn completed_dictation_keeps_raw_and_corrected_text_in_memory() {
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let store = Store::in_directory(&dir).unwrap();
+        let state = AppState::new(store.clone());
+        let result = LastDictation::new(
+            "cloud".into(),
+            vocabulary::Outcome {
+                text: "Claude".into(),
+                applied: Vec::new(),
+            },
+            "Claude.".into(),
+            true,
+            false,
+        );
+        *state.last_dictation.lock().unwrap() = Some(result);
+        let data = serde_json::to_value(&*state.last_dictation.lock().unwrap()).unwrap();
+        assert_eq!(data["raw"], "cloud");
+        assert_eq!(data["corrected"], "Claude");
+        assert_eq!(data["finalText"], "Claude.");
+        assert_eq!(data["polished"], true);
+        assert_eq!(data["inserted"], false);
+        assert!(AppState::new(store)
+            .last_dictation
+            .lock()
+            .unwrap()
+            .is_none());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

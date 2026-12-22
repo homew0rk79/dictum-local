@@ -19,7 +19,7 @@ fn read_entries(connection: &Connection) -> Result<Vec<Entry>> {
     let mut entries: Vec<Entry> = Vec::new();
     while let Some(row) = rows.next()? {
         let id = row.get(0)?;
-        if !entries.last().is_some_and(|entry| entry.id == id) {
+        if entries.last().is_none_or(|entry| entry.id != id) {
             entries.push(Entry {
                 id,
                 term: row.get(1)?,
