@@ -1,5 +1,7 @@
 # Bilan de l’intégration des providers et du parcours de configuration
 
+> Archive de Dictum en amont. Pour la version actuelle de Dictum Local, consultez le [guide des modèles locaux](local-models.md).
+
 Travail réalisé à partir du [plan](provider-experience-plan.fr.md) et de la [recherche documentée](transcription-provider-research.fr.md), datés du 14 octobre 2026. La configuration est implémentée dans le dépôt ; aucune publication GitHub ni installation sur le système de l’utilisateur n’a été effectuée.
 
 ## Parcours livré

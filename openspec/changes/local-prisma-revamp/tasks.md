@@ -101,4 +101,4 @@ Archivos: `sync.rs`, `format.rs`, `store.rs` (historial/snippets/campos muertos,
 
 ## e — `docs/local-prisma-revamp` (base: d2; ~100)
 
-- [ ] e.1 Actualizar README/NOTAS.md: vocabulario, solo local, migración. Sin tests de código.
+- [x] e.1 Actualizar README/NOTAS.md: vocabulario, solo local, migración. Sin tests de código.

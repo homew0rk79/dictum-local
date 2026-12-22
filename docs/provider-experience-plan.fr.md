@@ -1,5 +1,7 @@
 # Plan d'expérience utilisateur et de providers pour Dictum
 
+> Archive de Dictum en amont. Pour la version actuelle de Dictum Local, consultez le [guide des modèles locaux](local-models.md).
+
 Proposition du 14 octobre 2026, basée sur l'audit du dépôt et la [recherche des modèles](transcription-provider-research.fr.md). Ce document conserve les décisions du plan. L'implémentation et ses validations sont décrites dans [le bilan](provider-implementation.fr.md).
 
 ## Décision produit

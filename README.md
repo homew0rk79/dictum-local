@@ -2,44 +2,53 @@
 
 **Español** · [English](README.en.md)
 
-Dictado por voz para Windows. Escribe mientras hablas y pule el texto al terminar, con modelos que se ejecutan en tu equipo. Está pensado para quien dicta en español o inglés y mezcla términos como *pull request*, *merge* o *deploy* sin cambiar de idioma.
+Dictado 100 % local para Windows. La interfaz Prisma está disponible en español e inglés. El reconocimiento de voz y las correcciones de vocabulario funcionan en tu equipo, sin cuenta, claves API, telemetría ni sincronización. Después de instalar los modelos puedes dictar sin internet. Dictum Local usa la red para las descargas opcionales del catálogo. Comprueba Ollama y solicita el pulido opcional en `127.0.0.1:11434`. Consulta la [política de privacidad](PRIVACY.md).
 
-[Descargar el instalador para Windows](https://github.com/homew0rk79/dictum-local/releases/latest)
+## Instalar y dictar
 
-*Local voice dictation for Windows with live typing and on-device polishing for Spanish and English.*
+1. En [Releases](https://github.com/homew0rk79/dictum-local/releases), descarga el instalador `Dictum-Local-…-windows-x64-setup.exe` para Windows 10 u 11 de 64 bits con WebView2. Compara su SHA-256 con `SHA256SUMS.txt`. Si la publicación indica que el instalador está sin firmar, Windows puede mostrar un aviso de editor desconocido.
+2. Abre **Dictum Local** desde Inicio. En el asistente, elige el idioma y el micrófono, descarga o selecciona un modelo de voz como **Whisper Base** y completa el dictado de prueba. Puedes omitir Ollama.
+3. Coloca el cursor en un campo y pulsa **Ctrl + Mayús + Espacio** para empezar y de nuevo para terminar. **Esc** cancela una grabación. En **Ajustes** puedes cambiar el atajo y el idioma de la interfaz.
 
-## Primer dictado
+Esta guía describe la rama `main` con Prisma. Consulta las notas del instalador para saber qué funciones incluye. Para usar esta versión antes de que se publique, compílala siguiendo los pasos de abajo.
 
-1. En **Releases**, descarga y ejecuta `Dictum-Local-…-windows-x64-setup.exe`. Requiere Windows 10 u 11 de 64 bits y WebView2. El instalador se distribuye sin firma Authenticode, así que Windows puede mostrar un aviso de editor desconocido. La publicación incluye el SHA-256.
-2. Abre **Dictum Local** desde Inicio. Selecciona **On this computer**, descarga **Whisper Base** y completa la prueba de micrófono. Los modelos se descargan antes del primer uso y la transcripción local funciona sin internet después.
-3. Coloca el cursor en un campo. Presiona **Ctrl + Mayús + Espacio** para empezar y de nuevo para terminar. **Esc** cancela. Puedes cambiar el atajo en **Settings** y activar **Launch on startup** para tenerlo en la bandeja al iniciar Windows.
+## Modelos de voz
 
-## Escribir en vivo y pulir al terminar
+En **Modelos**, elige **Descargar** y luego **Usar modelo** al terminar. Si ya tienes los archivos en una unidad local, abre **Importar modelo**, selecciona el modelo correspondiente, pega la ruta y pulsa **Verificar e importar**. Puedes usar el archivo original del catálogo o la carpeta local que contiene directamente los archivos del modelo. Consulta la [guía de modelos locales](docs/local-models.md).
 
-1. En **Settings → Transcription**, selecciona **Live**, elige **On this computer** en **Live service** y descarga **Nemotron 3.5 Live**. Usa la opción de atajo **Press to start / stop**.
-2. Instala [Ollama para Windows](https://docs.ollama.com/windows), activa su [modo solo local](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features) y reinícialo. Descarga el modelo de pulido en PowerShell:
+## Vocabulario y modo Live
+
+- En **Vocabulario → Añadir término**, escribe la forma que quieres insertar, como `pull request`, y en **Suena como** pon una variante que transcribe el modelo, como `pul ricuest`. Escribe una variante por línea y usa **Probar** para comprobar el resultado. También puedes seleccionar texto crudo del último dictado en **Inicio** y usar **Añadir término**.
+- Las entradas activas corrigen el texto final antes del pulido opcional. Las coincidencias respetan los límites de palabra, ignoran mayúsculas y acentos y conservan la distinción entre **ñ** y **n**.
+- Para transcribir mientras hablas, instala **Nemotron 3.5 Live** en **Modelos** y activa **Modo Live** en **Ajustes**. Con el pulido desactivado, Live escribe el borrador en el campo y aplica el vocabulario al terminar. Con el pulido activado, la configuración predeterminada inserta el resultado al terminar.
+
+## Pulido opcional con Ollama
+
+1. Instala [Ollama para Windows](https://docs.ollama.com/windows). Crea la variable de usuario `OLLAMA_NO_CLOUD` con valor `1` en Windows, cierra Ollama desde la bandeja y ábrelo de nuevo. Consulta el [modo solo local de Ollama](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features).
+2. En **Modelos → Ollama**, copia el comando del modelo configurado y ejecútalo en PowerShell. Este comando descarga el modelo predeterminado.
 
    ```powershell
    ollama pull qwen3:4b-instruct-2507-q4_K_M
    ```
 
-3. Activa **Clean up dictation locally**, **Paste polished text when I stop** y **Type the draft as I speak**. Guarda los ajustes con **Save changes**. Prueba «Eh, revisa el pull request antes de hacer merge a main».
+3. Pulsa **Volver a comprobar**. Cuando el panel confirme el modelo local, activa **Pulido local con Ollama** en **Ajustes** y guarda. Si el pulido falla, Dictum conserva la transcripción corregida por el vocabulario.
 
-El indicador junto al campo muestra la grabación y sigue visible mientras se corrige el texto. Si el editor impide verificar el borrador para reemplazarlo, puedes copiar el resultado en Dictum Local. Si el pulido falla, la transcripción se conserva. El pulido admite hasta 6000 bytes UTF-8 por dictado. Los textos más largos se conservan como transcripción.
+## Actualizar una instalación anterior
 
-El dictado, el pulido local y los modelos indicados se pueden usar gratis. El instalador incluye la app y sus bibliotecas nativas. Descarga aparte los modelos de voz y el de Ollama. La app también conserva los proveedores remotos opcionales de Dictum. Consulta la [política de privacidad](PRIVACY.md) antes de habilitarlos.
+La migración conserva el asistente completado y los términos existentes. Adapta las selecciones de modelos al catálogo local e ignora los ajustes de proveedores retirados. Si **Modelos** avisa que el modelo seleccionado no está instalado, descárgalo, impórtalo o elige otro que ya tengas.
 
-## Desarrollo
+## Compilar en Windows
 
-En Windows x64, instala Node.js 22, Rust estable, las herramientas de compilación de C++ de Visual Studio, LLVM y CMake. Consulta los [requisitos de Tauri](https://v2.tauri.app/start/prerequisites/#windows) y la [documentación de modelos locales](docs/local-models.md).
+Instala Node.js 22, Rust estable para MSVC, las herramientas de C++ de Visual Studio, WebView2, LLVM con `libclang` y CMake. Consulta los [requisitos de Tauri 2](https://v2.tauri.app/start/prerequisites/#windows) y la [configuración de compilación nativa de CI](.github/actions/setup-native/action.yml).
+
+Configura `LIBCLANG_PATH` con la carpeta que contiene `libclang.dll`. Desde la raíz del repositorio, instala las dependencias y genera el instalador NSIS.
 
 ```powershell
 npm ci
-npm test
-npm run desktop:dev
+npm run desktop:build -- --bundles nsis -- --locked
 ```
 
-El flujo **Windows Release** de GitHub Actions genera un instalador NSIS y su archivo de sumas SHA-256. Las actualizaciones se descargan desde [Releases](https://github.com/homew0rk79/dictum-local/releases).
+El instalador queda en `src-tauri/target/release/bundle/nsis/` con la configuración de Cargo predeterminada. Para abrir la app durante el desarrollo usa `npm run desktop:dev`.
 
 ## Licencia
 

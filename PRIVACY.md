@@ -1,36 +1,25 @@
 # Privacy policy
 
-Last updated: 13 December 2026. This page describes Dictum Local. Features available in an installed release can differ; release notes identify the changes.
+Updated 22 December 2026 for the Prisma version on `main`. Check the release notes for the features in your installed version.
 
-Dictum Local is a Windows desktop application derived from [Dictum](https://github.com/Vkandil/dictum) and maintained in the [Dictum Local repository](https://github.com/homew0rk79/dictum-local). The project does not operate a transcription backend, collect usage analytics, or receive your recordings through a Dictum-hosted service. There is no advertising SDK, analytics SDK, telemetry endpoint, or crash-reporting service in the application.
+Dictum Local is a Windows desktop application derived from [Dictum](https://github.com/Vkandil/dictum). It transcribes and corrects dictation on your computer without cloud speech recognition, accounts, API keys, telemetry or sync.
 
 ## Audio and text
 
-Dictum captures microphone audio when you start a recording. It processes that audio in memory and does not persist raw microphone recordings to disk. The CLI reads the audio file you explicitly supply; that original file remains under your control.
+Dictum Local processes microphone audio in memory during dictation. It does not save raw microphone recordings to disk. The CLI reads the WAV files you explicitly supply.
 
-With a native on-device model, transcription runs on your computer. With a hosted transcription provider, Dictum sends audio and relevant request context, such as the selected language and supported dictionary hints, to the service you configure. A server you configure receives the same kinds of request data and may run locally or remotely.
+The app keeps the most recent dictation, including raw and final text, in memory for the Home screen until the app exits or a new result replaces it. It can type or paste into the active application. The destination application and Windows clipboard settings govern what happens to text they receive.
 
-Optional AI cleanup and command features send text and relevant context to the separately configured formatting provider. Depending on the operation, this can include the transcript or expanded snippet text, the previous Dictum insertion, your instruction, dictionary terms, and the focused window title used as application context. A window title can contain document or website names. A local transcription model alone does not make a separately enabled cloud formatting service local. Local-to-cloud recovery requires the corresponding consent setting.
+## Network access
 
-Provider credentials are stored using Windows Credential Manager. Dictum reads them to authenticate requests to the configured service; it does not put them in the local settings database. The credential needed for a request is transmitted to its configured endpoint. Check custom endpoints before supplying a credential.
+- Optional voice model downloads contact the hosts listed in the [model catalogue](src-tauri/catalog/local-models.json), currently GitHub and Hugging Face, and their delivery infrastructure. Requests contain no audio, transcripts or vocabulary.
+- Dictum Local checks Ollama and, when cleanup is enabled, sends the corrected transcript and vocabulary terms used by the prompt to `http://127.0.0.1:11434`. It checks that Ollama reports cloud features disabled and that the selected model is installed locally before sending the transcript. Audio stays in Dictum Local.
+- You download releases manually from GitHub. External links open in the browser. Installing Ollama and fetching its cleanup model are separate actions you perform outside Dictum Local.
 
-Live local cleanup sends the transcript and relevant dictionary terms to Ollama on the same computer at `127.0.0.1:11434`. Dictum Local checks that Ollama has cloud features disabled and that the selected model is installed locally before requesting cleanup.
+## Local storage
 
-## Local storage and your controls
+Settings and vocabulary, including variants and notes, are stored in a local SQLite database that Dictum Local does not encrypt. Model files are kept on disk. When upgrading, the app leaves any existing history and snippet tables and former provider files intact. The current app does not use those tables or files. Uninstalling the app can leave user data on disk.
 
-Settings, dictionary terms, snippets and optional text history are stored on your computer. Text history has configurable retention and can be disabled or deleted in the application. The local database is not encrypted at rest by Dictum. Downloaded model files are stored locally and can be removed through model management. Uninstalling the program does not necessarily remove its user data.
+## Contact
 
-Optional sync sends an encrypted document containing settings, dictionary terms and snippets to your configured sync endpoint. This export does not include transcript history, raw recordings or credentials stored in Windows Credential Manager. Encryption takes place on your computer using a key derived from your sync passphrase. The endpoint still receives ordinary connection metadata.
-
-## Other network connections
-
-- Updates are downloaded manually from GitHub Releases.
-- Downloading a model contacts its published host, including Hugging Face or GitHub, and their delivery infrastructure. Download requests do not contain your recordings or transcripts.
-- Refreshing a hosted model catalogue or verifying a provider connection contacts the relevant provider. Authentication is included where required.
-- Opening an external help or account link uses your browser. The linked site's own policies apply.
-
-Each third-party provider, download host and sync operator has its own privacy and retention practices. Review the policies of the services you select. Dictum's zero-retention option requests supported provider flags; it does not independently guarantee deletion or retention behavior at a third party. See [GitHub's privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement) and [Hugging Face's privacy policy](https://huggingface.co/privacy) for those hosts.
-
-## Questions
-
-For questions about this policy, contact the maintainer through the [project repository](https://github.com/homew0rk79/dictum-local/issues). Do not include private recordings, transcripts, credentials or other sensitive information in a public issue. Follow [SECURITY.md](SECURITY.md) for private vulnerability reporting.
+For privacy questions, contact the maintainer through the [project repository](https://github.com/homew0rk79/dictum-local/issues). Keep recordings, transcripts and credentials out of public issues. See [SECURITY.md](SECURITY.md) for private vulnerability reporting.

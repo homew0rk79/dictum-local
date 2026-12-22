@@ -1,5 +1,7 @@
 # Providers et modèles de transcription pour Dictum
 
+> Archive de Dictum en amont. Pour la version actuelle de Dictum Local, consultez le [guide des modèles locaux](local-models.md).
+
 Recherche du 14 octobre 2026. Inspection du code du dépôt et consultation de documentations officielles, de fiches de modèles et des catalogues publics OpenRouter et Hugging Face. Aucun appel de transcription payant ni essai de performance locale n'a été effectué. Les compatibilités proposées sont des conclusions tirées du code et des contrats d'API, à valider par un essai audio.
 
 > Cet audit décrit le dépôt avant l’intégration. Pour le catalogue et les fonctions livrées, voir [le bilan d’implémentation](provider-implementation.fr.md).
