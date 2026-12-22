@@ -51,7 +51,7 @@ export default function App() {
     {!data.settings.setupVerified ? <div className="setup-incomplete" role="status"><span>{translate(resolveLocale(data.settings.uiLanguage), "setup.prompt")}</span><button className="button secondary" onClick={async () => { await saveSettings({ ...data.settings, onboardingComplete: false }); await reload(); }}>{translate(resolveLocale(data.settings.uiLanguage), "setup.resume")}</button></div> : null}
     {page === "home" ? <DictationScreen settings={data.settings} onVocabularySaved={reload} /> : null}
     {page === "dictionary" ? <VocabularyScreen /> : null}
-    {page === "models" ? <ModelsScreen settings={data.settings} /> : null}
+    {page === "models" ? <ModelsScreen settings={data.settings} onSelected={settings => setData(current => current && { ...current, settings })} /> : null}
     {page === "settings" ? <Settings key={JSON.stringify(data.settings)} initial={data.settings} providers={data.providers} devices={data.devices} apiKeyHints={data.apiKeyHints} onSaved={reload} /> : null}
   </Shell></I18nProvider>;
 }

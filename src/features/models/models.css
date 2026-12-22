@@ -1,0 +1,10 @@
+.prisma-models h2 { margin: 0 0 8px; font-size: 16px; }
+.prisma-model-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.prisma-model-row strong { overflow-wrap: anywhere; }
+.prisma-model-row p { margin: 4px 0 0; color: var(--muted); font-size: 12px; }
+.model-symbol, .model-badge { padding: 7px; border-radius: var(--radius); background: var(--soft); color: var(--accent); }
+.model-symbol { display: grid; place-items: center; }
+.model-badge { display: inline-block; margin-left: 6px; padding: 2px 6px; }
+.prisma-model-row progress { width: 100%; accent-color: var(--accent); }
+.models-missing { background: var(--soft); color: var(--ink); padding: 10px 12px; border-radius: var(--radius); }
+@media (max-width: 540px) { .prisma-model-row .model-actions { grid-column: 2; } }
