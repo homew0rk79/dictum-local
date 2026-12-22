@@ -327,7 +327,7 @@ impl Store {
     }
 
     #[cfg(test)]
-    fn in_directory(directory: &Path) -> Result<Self> {
+    pub(crate) fn in_directory(directory: &Path) -> Result<Self> {
         Self::from_directories(directory, directory)
     }
 

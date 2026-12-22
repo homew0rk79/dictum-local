@@ -32,15 +32,15 @@ Archivos: `src-tauri/src/vocabulary/{mod,normalize,matcher,validate,repo}.rs`, `
 - [x] a1.2 RED+GREEN `matcher.rs`: tokens alfanuméricos, separadores solo espacio/`-`, gana lo más largo, sin solapes, ignora desactivadas, devuelve `Applied` (offsets en bytes). Specs: "Reemplazo básico", "Límites de palabra", "Gana la más larga", "Entrada deshabilitada", "Sin variantes habilitadas en el texto", "Una sola pasada".
 - [x] a1.3 RED+GREEN `validate.rs`: `VocabError` (serde `code`), límite 80 bytes, `<>=`/control, dedupe de variantes. Specs: "Término duplicado", "Colisión de variante", "Variante igual a un término".
 - [x] a1.4 RED+GREEN migración `PRAGMA user_version` 0→1 en transacción: `enabled`, `note`, tabla `vocabulary_variant` (`norm UNIQUE`, cascada, índice). Test con `Store::in_directory`. Specs: "Migrar base existente", "Borrado en cascada".
-- [ ] a1.5 `repo.rs`: list/save (validación + transacción)/delete/toggle.
+- [x] a1.5 `repo.rs`: list/save (validación + transacción)/delete/toggle.
 - Aceptación: todos los escenarios de `specs/vocabulary` salvo pipeline/"Probar"/"Añadir desde Inicio" pasan.
 
 ## a2 — `feat/vocab-pipeline` (base: a1; ~300)
 
 Archivos: `vocabulary/commands.rs`, `src-tauri/src/lib.rs`, `commands.rs` (process_capture), `live_cleanup.rs`, `AppState`. Tests: `-TestRust`.
-- [ ] a2.1 Comandos `list_vocabulary`, `save_vocab_entry`, `delete_vocab_entry`, `toggle_vocab_entry`, `test_vocabulary` (misma `apply`). Spec: "Paridad probar/pipeline".
-- [ ] a2.2 Enganche tras `combine_transcript_parts`: `fixed` alimenta `live_cleanup::clean`, `finalize_without_model`, `live_update`, `spawn_live_cleanup`, salida batch; `raw` se conserva. Specs: "Crudo preservado", "Live solo al final", "Pulido no revierte".
-- [ ] a2.3 `last_dictation` en memoria + evento `last-dictation` + `get_last_dictation`. Specs local-dictation "Actualización", "Reinicio".
+- [x] a2.1 Comandos `list_vocabulary`, `save_vocab_entry`, `delete_vocab_entry`, `toggle_vocab_entry`, `test_vocabulary` (misma `apply`). Spec: "Paridad probar/pipeline".
+- [x] a2.2 Enganche tras `combine_transcript_parts`: `fixed` alimenta `live_cleanup::clean`, `finalize_without_model`, `live_update`, `spawn_live_cleanup`, salida batch; `raw` se conserva. Specs: "Crudo preservado", "Live solo al final", "Pulido no revierte".
+- [x] a2.3 `last_dictation` en memoria + evento `last-dictation` + `get_last_dictation`. Specs local-dictation "Actualización", "Reinicio".
 - [ ] a2.4 `check_ollama(model)` (loopback, reutiliza `checked_model`) y `select_model(id)`. Specs local-models "Sin servicio", "Modelo ausente", "Modelo no instalado".
 
 ## b0 — `feat/ui-foundation` (base: a2; ~300)

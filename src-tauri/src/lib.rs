@@ -28,6 +28,7 @@ use tauri_plugin_global_shortcut::GlobalShortcutExt;
 
 use commands::AppState;
 use store::Store;
+use vocabulary::commands as vocab_commands;
 
 pub fn run() {
     // The store is opened *before* the builder so `AppState` can be managed up front. Windows
@@ -113,6 +114,12 @@ pub fn run() {
             commands::stop_recording,
             commands::cancel_recording,
             commands::get_live_cleanup,
+            commands::get_last_dictation,
+            vocab_commands::list_vocabulary,
+            vocab_commands::save_vocab_entry,
+            vocab_commands::delete_vocab_entry,
+            vocab_commands::toggle_vocab_entry,
+            vocab_commands::test_vocabulary,
             commands::get_history,
             commands::delete_history,
             commands::copy_text,
