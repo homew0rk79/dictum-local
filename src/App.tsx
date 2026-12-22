@@ -3,12 +3,11 @@ import { I18nProvider } from "./shared/i18n/I18nProvider";
 import { resolveLocale, translate } from "./shared/i18n/catalog";
 import { isPage, type Page } from "./app/Sidebar";
 import { Shell } from "./app/Shell";
-import { saveSettings, bootstrap, isTauri, listenSettingsNavigation, windowLabel } from "./lib/bridge";
+import { saveSettings, bootstrap, isTauri, listenSettingsNavigation } from "./lib/bridge";
 import { ModelsScreen } from "./features/models/ModelsScreen";
 import type { BootstrapData } from "./lib/types";
 import Dictionary from "./routes/Dictionary";
-import Home from "./routes/Home";
-import Overlay from "./routes/Overlay";
+import { DictationScreen } from "./features/dictation/DictationScreen";
 import Onboarding from "./routes/Onboarding";
 import Settings from "./routes/Settings";
 import dictumLogo from "../logos/Dictum_png.png";
@@ -39,7 +38,6 @@ export default function App() {
     const subscription = listenSettingsNavigation(() => setPage("settings"));
     return () => { void subscription.then(off => off()); };
   }, []);
-  if (windowLabel() === "overlay") return <Overlay />;
   if (!data && error) return <div className="app-loader"><div className="app-error">
     <div className="brand-mark"><img src={dictumLogo} alt="Dictum" /></div>
     <h1>Dictum couldn't start</h1>
@@ -51,7 +49,7 @@ export default function App() {
   if (!data.settings.onboardingComplete && !previewDashboard) return <Onboarding providers={data.providers} initial={data.settings} devices={data.devices} apiKeyHints={data.apiKeyHints} onComplete={reload} />;
   return <I18nProvider language={data.settings.uiLanguage}><Shell page={page} onNavigate={setPage}>
     {!data.settings.setupVerified ? <div className="setup-incomplete" role="status"><span>{translate(resolveLocale(data.settings.uiLanguage), "setup.prompt")}</span><button className="button secondary" onClick={async () => { await saveSettings({ ...data.settings, onboardingComplete: false }); await reload(); }}>{translate(resolveLocale(data.settings.uiLanguage), "setup.resume")}</button></div> : null}
-    {page === "home" ? <Home providers={data.providers} settings={data.settings} onSaved={reload} /> : null}
+    {page === "home" ? <DictationScreen settings={data.settings} onVocabularySaved={reload} /> : null}
     {page === "dictionary" ? <Dictionary terms={data.dictionary} reload={reload} liveMode={data.settings.realtime.enabled} /> : null}
     {page === "models" ? <ModelsScreen settings={data.settings} /> : null}
     {page === "settings" ? <Settings key={JSON.stringify(data.settings)} initial={data.settings} providers={data.providers} devices={data.devices} apiKeyHints={data.apiKeyHints} onSaved={reload} /> : null}

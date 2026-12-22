@@ -32,7 +32,7 @@ it("exposes progress while transcribing a multipart recording", async () => {
   expect(screen.getByRole("status", { name: "Transcribing part 2 of 3" })).toBeInTheDocument();
 });
 
-it("responds to microphone volume without showing draft or final text", () => {
+it("shows the Live partial between meter updates without displaying final text", () => {
   const { container } = render(<Overlay />);
   act(() => bridge.handler?.({ phase: "listening", level: 0 }));
   expect(screen.getByRole("status", { name: "Recording" })).toBeInTheDocument();
@@ -42,14 +42,24 @@ it("responds to microphone volume without showing draft or final text", () => {
 
   act(() => bridge.handler?.({ phase: "listening", level: 0.2, text: "Draft in the editor" }));
   expect(bars.at(-1)).toHaveStyle({ height: "34px" });
-  expect(screen.queryByText("Draft in the editor")).not.toBeInTheDocument();
+  expect(screen.getByText("Draft in the editor")).toBeVisible();
 
   act(() => bridge.handler?.({ phase: "listening", level: 0 }));
+  expect(screen.getByText("Draft in the editor")).toBeVisible();
   expect(bars.at(-2)).toHaveStyle({ height: "34px" });
   expect(bars.at(-1)).toHaveStyle({ height: "4px" });
 
   act(() => bridge.handler?.({ phase: "result", text: "Polished in the editor." }));
+  expect(screen.queryByText("Draft in the editor")).not.toBeInTheDocument();
   expect(screen.queryByText("Polished in the editor.")).not.toBeInTheDocument();
+});
+
+it("distinguishes successful polish and failed dictation", () => {
+  render(<Overlay />);
+  act(() => bridge.handler?.({ phase: "result", polished: true }));
+  expect(screen.getByRole("status", { name: "Text polished" })).toBeVisible();
+  act(() => bridge.handler?.({ phase: "error", message: "Microphone disconnected" }));
+  expect(screen.getByRole("alert", { name: "Microphone disconnected" })).toBeVisible();
 });
 
 it("keeps time throughout one dictation and starts at zero for the next", () => {

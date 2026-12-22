@@ -1,0 +1,9 @@
+.overlay-page .dictation-signal {
+  border-radius: 26px; border-color: #6d5188; background: var(--console); color: var(--console-ink);
+}
+.overlay-page .signal-active { width: min(378px, 100%); grid-template-columns: 98px minmax(0, 1fr); }
+.overlay-page :is(.signal-dot, .voice-meter i) { background: #d0a8fa; box-shadow: none; }
+.overlay-page .listening .signal-dot { background: #ff9cae; }
+.overlay-page .signal-label svg { color: #d0a8fa; }
+.overlay-page .has-problem .signal-label svg { color: #ff9cae; }
+.signal-partial { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
