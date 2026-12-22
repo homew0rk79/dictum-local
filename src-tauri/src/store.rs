@@ -18,14 +18,6 @@ pub struct HotkeySettings {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct HistorySettings {
-    pub enabled: bool,
-    pub retention_days: u32,
-    pub store_audio: bool,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct RealtimeSettings {
     pub enabled: bool,
@@ -65,14 +57,6 @@ impl Default for LiveCleanupSettings {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SyncSettings {
-    pub enabled: bool,
-    pub endpoint: String,
-    pub username: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct AppSettings {
     #[serde(default)]
@@ -86,12 +70,9 @@ pub struct AppSettings {
     pub microphone_id: Option<String>,
     pub injection: String,
     pub whisper_mode: bool,
-    pub snippets_verbatim: bool,
-    pub history: HistorySettings,
     pub autostart: bool,
     pub realtime: RealtimeSettings,
     pub live_cleanup: LiveCleanupSettings,
-    pub sync: SyncSettings,
 }
 
 impl Default for AppSettings {
@@ -110,20 +91,9 @@ impl Default for AppSettings {
             microphone_id: None,
             injection: "clipboard".into(),
             whisper_mode: false,
-            snippets_verbatim: true,
-            history: HistorySettings {
-                enabled: true,
-                retention_days: 30,
-                store_audio: false,
-            },
             autostart: false,
             realtime: RealtimeSettings::default(),
             live_cleanup: LiveCleanupSettings::default(),
-            sync: SyncSettings {
-                enabled: false,
-                endpoint: String::new(),
-                username: String::new(),
-            },
         }
     }
 }
@@ -137,45 +107,13 @@ pub struct DictionaryTerm {
     pub source: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Snippet {
-    pub id: i64,
-    pub trigger: String,
-    pub expansion: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct HistoryItem {
-    pub id: i64,
-    pub text: String,
-    pub raw_text: Option<String>,
-    pub app_bundle: Option<String>,
-    pub audio_ms: i64,
-    pub cost_usd: f64,
-    pub cost_known: bool,
-    pub segments: Vec<serde_json::Value>,
-    pub model: String,
-    pub created_at: i64,
-}
-
-/// Repairs settings combinations that are no longer valid, so an existing install (or a synced
-/// payload) written before a rule existed doesn't leave the user stuck unable to save. Realtime
-/// live typing can't work in hold-to-talk - the held modifiers turn typed characters into
-/// shortcuts - so that pairing resolves in favour of a shortcut behavior live mode can use.
+/// Older settings can pair Live with hold-to-talk. Use toggle so held modifiers
+/// do not turn dictated keystrokes into shortcuts.
 fn normalize(mut settings: AppSettings) -> AppSettings {
     if settings.realtime.enabled && settings.hotkey.mode == "hold" {
         settings.hotkey.mode = "toggle".into();
     }
     settings
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SyncPayload {
-    pub settings: AppSettings,
-    pub dictionary: Vec<DictionaryTerm>,
-    pub snippets: Vec<Snippet>,
-    pub exported_at: i64,
 }
 
 #[derive(Clone)]
@@ -220,30 +158,11 @@ impl Store {
     fn migrate(&self) -> Result<()> {
         let mut connection = self.connection()?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        // Retired history and snippet tables stay untouched in existing databases.
         transaction.execute_batch(
             "CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-             CREATE TABLE IF NOT EXISTS dictionary (id INTEGER PRIMARY KEY, term TEXT NOT NULL UNIQUE COLLATE NOCASE, created_at INTEGER NOT NULL, source TEXT NOT NULL DEFAULT 'manual');
-             CREATE TABLE IF NOT EXISTS snippets (id INTEGER PRIMARY KEY, trigger TEXT NOT NULL UNIQUE COLLATE NOCASE, expansion TEXT NOT NULL);
-             CREATE TABLE IF NOT EXISTS history (id INTEGER PRIMARY KEY, text TEXT NOT NULL, raw_text TEXT, app_bundle TEXT, audio_ms INTEGER NOT NULL DEFAULT 0, cost_usd REAL NOT NULL DEFAULT 0, model TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL);
-             CREATE INDEX IF NOT EXISTS idx_history_created ON history(created_at DESC);"
+             CREATE TABLE IF NOT EXISTS dictionary (id INTEGER PRIMARY KEY, term TEXT NOT NULL UNIQUE COLLATE NOCASE, created_at INTEGER NOT NULL, source TEXT NOT NULL DEFAULT 'manual');"
         )?;
-        let mut stmt = transaction.prepare("PRAGMA table_info(history)")?;
-        let columns: Vec<String> = stmt
-            .query_map([], |row| row.get(1))?
-            .collect::<rusqlite::Result<_>>()?;
-        drop(stmt);
-        if !columns.iter().any(|c| c == "cost_known") {
-            transaction.execute(
-                "ALTER TABLE history ADD COLUMN cost_known INTEGER NOT NULL DEFAULT 0",
-                [],
-            )?;
-        }
-        if !columns.iter().any(|c| c == "segments_json") {
-            transaction.execute(
-                "ALTER TABLE history ADD COLUMN segments_json TEXT NOT NULL DEFAULT '[]'",
-                [],
-            )?;
-        }
         let version: i64 =
             transaction.pragma_query_value(None, "user_version", |row| row.get(0))?;
         if version == 0 {
@@ -366,115 +285,6 @@ impl Store {
         Ok(())
     }
 
-    pub fn snippets(&self) -> Result<Vec<Snippet>> {
-        let connection = self.connection()?;
-        let mut statement = connection
-            .prepare("SELECT id,trigger,expansion FROM snippets ORDER BY trigger COLLATE NOCASE")?;
-        let items = statement
-            .query_map([], |row| {
-                Ok(Snippet {
-                    id: row.get(0)?,
-                    trigger: row.get(1)?,
-                    expansion: row.get(2)?,
-                })
-            })?
-            .collect::<rusqlite::Result<_>>()?;
-        Ok(items)
-    }
-    pub fn save_snippet(&self, id: Option<i64>, trigger: &str, expansion: &str) -> Result<()> {
-        match id { Some(id) => self.connection()?.execute("UPDATE snippets SET trigger=?1, expansion=?2 WHERE id=?3", params![trigger, expansion, id])?, None => self.connection()?.execute("INSERT INTO snippets(trigger,expansion) VALUES(?1,?2) ON CONFLICT(trigger) DO UPDATE SET expansion=excluded.expansion", params![trigger, expansion])? };
-        Ok(())
-    }
-    pub fn remove_snippet(&self, id: i64) -> Result<()> {
-        self.connection()?
-            .execute("DELETE FROM snippets WHERE id=?1", [id])?;
-        Ok(())
-    }
-
-    pub fn insert_history(
-        &self,
-        text: &str,
-        raw_text: &str,
-        app: Option<&str>,
-        audio_ms: i64,
-        cost: f64,
-        model: &str,
-    ) -> Result<()> {
-        self.connection()?.execute("INSERT INTO history(text,raw_text,app_bundle,audio_ms,cost_usd,model,created_at) VALUES(?1,?2,?3,?4,?5,?6,unixepoch())", params![text, raw_text, app, audio_ms, cost, model])?;
-        Ok(())
-    }
-    pub fn history_details(&self, details: &HistoryItem) -> Result<()> {
-        self.connection()?.execute("INSERT INTO history(text,raw_text,app_bundle,audio_ms,cost_usd,model,created_at,cost_known,segments_json) VALUES(?1,?2,?3,?4,?5,?6,unixepoch(),?7,?8)",params![details.text,details.raw_text,details.app_bundle,details.audio_ms,details.cost_usd,details.model,details.cost_known,serde_json::to_string(&details.segments)?])?;
-        Ok(())
-    }
-    pub fn history(&self, search: &str) -> Result<Vec<HistoryItem>> {
-        let connection = self.connection()?;
-        let pattern = format!("%{}%", search);
-        let mut statement = connection.prepare("SELECT id,text,raw_text,app_bundle,audio_ms,cost_usd,model,created_at,cost_known,segments_json FROM history WHERE text LIKE ?1 ORDER BY created_at DESC LIMIT 1000")?;
-        let items = statement
-            .query_map([pattern], |row| {
-                Ok(HistoryItem {
-                    id: row.get(0)?,
-                    text: row.get(1)?,
-                    raw_text: row.get(2)?,
-                    app_bundle: row.get(3)?,
-                    audio_ms: row.get(4)?,
-                    cost_usd: row.get(5)?,
-                    model: row.get(6)?,
-                    created_at: row.get(7)?,
-                    cost_known: row.get(8)?,
-                    segments: serde_json::from_str(&row.get::<_, String>(9)?).unwrap_or_default(),
-                })
-            })?
-            .collect::<rusqlite::Result<_>>()?;
-        Ok(items)
-    }
-    pub fn delete_history(&self, id: Option<i64>) -> Result<()> {
-        if let Some(id) = id {
-            self.connection()?
-                .execute("DELETE FROM history WHERE id=?1", [id])?;
-        } else {
-            self.connection()?.execute("DELETE FROM history", [])?;
-        }
-        Ok(())
-    }
-    pub fn purge_history(&self, days: u32) -> Result<()> {
-        self.connection()?.execute(
-            "DELETE FROM history WHERE created_at < unixepoch() - (?1 * 86400)",
-            [days],
-        )?;
-        Ok(())
-    }
-
-    pub fn export_sync(&self) -> Result<SyncPayload> {
-        Ok(SyncPayload {
-            settings: self.settings()?,
-            dictionary: self.dictionary()?,
-            snippets: self.snippets()?,
-            exported_at: chrono::Utc::now().timestamp(),
-        })
-    }
-    pub fn import_sync(&self, payload: &SyncPayload) -> Result<()> {
-        self.save_settings(&payload.settings)?;
-        let mut connection = self.connection()?;
-        let transaction = connection.transaction()?;
-        transaction.execute("DELETE FROM dictionary", [])?;
-        transaction.execute("DELETE FROM snippets", [])?;
-        for item in &payload.dictionary {
-            transaction.execute(
-                "INSERT INTO dictionary(term,created_at,source) VALUES(?1,?2,?3)",
-                params![item.term, item.created_at, item.source],
-            )?;
-        }
-        for item in &payload.snippets {
-            transaction.execute(
-                "INSERT INTO snippets(trigger,expansion) VALUES(?1,?2)",
-                params![item.trigger, item.expansion],
-            )?;
-        }
-        transaction.commit()?;
-        Ok(())
-    }
     pub fn validate_settings(&self, settings: &AppSettings) -> Result<()> {
         anyhow::ensure!(
             matches!(
@@ -492,14 +302,6 @@ impl Store {
             "choose a local batch model"
         );
         anyhow::ensure!(
-            !settings.history.store_audio,
-            "audio persistence is not supported"
-        );
-        anyhow::ensure!(
-            settings.history.retention_days > 0,
-            "history retention must be positive"
-        );
-        anyhow::ensure!(
             matches!(settings.ui_language.as_str(), "auto" | "en" | "es")
                 || (settings.settings_schema < settings_migration::CURRENT_SCHEMA
                     && settings.ui_language == "fr"),
@@ -513,9 +315,7 @@ impl Store {
             );
             // Live typing sends synthetic keystrokes while the user speaks. In hold-to-talk the
             // user is physically holding the shortcut's modifiers the whole time, so every
-            // character would arrive as Ctrl/Shift+<key> and be swallowed or mangled. Rejected
-            // here, not just hidden in the UI, so an edited config file or a synced settings
-            // payload can't reintroduce the broken combination.
+            // character would arrive as Ctrl/Shift+<key> and be swallowed or mangled.
             anyhow::ensure!(
                 settings.hotkey.mode != "hold",
                 "live transcription needs a shortcut that isn't held down while you speak; choose press to start / stop, or double-tap right Shift"
@@ -613,13 +413,12 @@ mod tests {
     }
 
     #[test]
-    fn defaults_are_private() {
+    fn defaults_to_spanish() {
         let s = AppSettings::default();
-        assert!(!s.history.store_audio);
         assert_eq!(s.ui_language, "es");
     }
     #[test]
-    fn old_settings_infer_verification_and_history_charges_are_unknown() {
+    fn old_settings_infer_verification() {
         let (store, directory) = test_store();
         let mut old = serde_json::to_value(AppSettings::default()).unwrap();
         old.as_object_mut().unwrap().remove("settingsSchema");
@@ -640,37 +439,19 @@ mod tests {
         let settings = store.settings().unwrap();
         assert_eq!(settings.live_cleanup, LiveCleanupSettings::default());
         assert!(settings.setup_verified);
-        store
-            .insert_history("old", "old", None, 2000, 0.123, "old-model")
-            .unwrap();
-        assert!(!store.history("").unwrap()[0].cost_known);
-        store
-            .history_details(&HistoryItem {
-                id: 0,
-                text: "new".into(),
-                raw_text: None,
-                app_bundle: None,
-                audio_ms: 2000,
-                cost_usd: 0.01,
-                cost_known: true,
-                segments: vec![serde_json::json!({"start":1.2,"end":2.0})],
-                model: "new-model".into(),
-                created_at: 0,
-            })
-            .unwrap();
-        let history = store.history("new").unwrap();
-        assert!(history[0].cost_known);
-        assert_eq!(history[0].segments[0]["start"], 1.2);
         fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
-    fn ignores_hosted_formatting_and_command_settings_in_v1_and_v2() {
+    fn ignores_retired_settings_in_v1_and_v2_without_resetting_onboarding() {
         for schema in [1, 2] {
             let (store, directory) = test_store();
             let mut legacy: serde_json::Value = serde_json::from_str(LEGACY_CLOUD).unwrap();
             legacy["settingsSchema"] = schema.into();
-            fs::write(&store.config_path, legacy.to_string()).unwrap();
+            let legacy_json = legacy.to_string();
+            let decoded: AppSettings = serde_json::from_str(&legacy_json).unwrap();
+            assert!(decoded.onboarding_complete);
+            fs::write(&store.config_path, &legacy_json).unwrap();
             let settings = store.settings().unwrap();
             assert!(settings.onboarding_complete);
             assert!(!settings.setup_verified);
@@ -683,29 +464,38 @@ mod tests {
                 "commandHotkey",
                 "provider",
                 "fallbackProvider",
+                "history",
+                "sync",
+                "snippetsVerbatim",
+                "zeroRetention",
             ] {
                 assert!(active.get(retired).is_none(), "active setting: {retired}");
             }
+            assert_eq!(fs::read_to_string(&store.config_path).unwrap(), legacy_json);
             fs::remove_dir_all(directory).unwrap();
         }
     }
 
     #[test]
     fn migrates_cloud_settings_once_with_an_installed_model_and_keeps_user_data() {
-        let (store, directory) = test_store();
+        let directory = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        fs::create_dir_all(&directory).unwrap();
+        let connection = Connection::open(directory.join("dictum.sqlite3")).unwrap();
+        connection
+            .execute_batch(
+                "CREATE TABLE history (text TEXT, created_at INTEGER);
+                 CREATE TABLE snippets (trigger TEXT, expansion TEXT);
+                 INSERT INTO history VALUES ('old dictation', 42);
+                 INSERT INTO snippets VALUES ('sig', 'old signature');",
+            )
+            .unwrap();
+        let store = Store::in_directory(&directory).unwrap();
         for id in ["whisper-small", "parakeet-v3"] {
             let model = store.model_dir().join(id);
             fs::create_dir_all(&model).unwrap();
             fs::write(model.join("ready.json"), "{}").unwrap();
         }
         fs::write(&store.config_path, LEGACY_CLOUD).unwrap();
-        let connection = store.connection().unwrap();
-        connection
-            .execute_batch(
-                "INSERT INTO history(text, created_at) VALUES('old dictation', 42);
-             INSERT INTO snippets(trigger, expansion) VALUES('sig', 'old signature');",
-            )
-            .unwrap();
         let provider_path = directory.join("providers/custom.json");
         fs::create_dir_all(provider_path.parent().unwrap()).unwrap();
         fs::write(&provider_path, "{}").unwrap();
@@ -734,8 +524,26 @@ mod tests {
             )
             .unwrap();
         assert_eq!(store.settings().unwrap().model, "parakeet-v3");
-        assert_eq!(store.history("").unwrap()[0].text, "old dictation");
-        assert_eq!(store.snippets().unwrap()[0].expansion, "old signature");
+        let history = connection
+            .query_row("SELECT text, created_at FROM history", [], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+            })
+            .unwrap();
+        assert_eq!(history, ("old dictation".into(), 42));
+        let snippet = connection
+            .query_row("SELECT trigger, expansion FROM snippets", [], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })
+            .unwrap();
+        assert_eq!(snippet, ("sig".into(), "old signature".into()));
+        let history_columns: i64 = connection
+            .query_row(
+                "SELECT count(*) FROM pragma_table_info('history')",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(history_columns, 2);
         assert_eq!(fs::read_to_string(provider_path).unwrap(), "{}");
         drop(connection);
         fs::remove_dir_all(directory).unwrap();
@@ -756,7 +564,7 @@ mod tests {
             let settings = store.settings().unwrap();
             assert!(settings.onboarding_complete && settings.setup_verified);
             assert_eq!(settings.model, "whisper-base");
-            assert_eq!(settings.history.retention_days, 30);
+            assert_eq!(settings.injection, "clipboard");
             assert!(settings.live_cleanup.enabled && settings.live_cleanup.paste_at_end);
             assert!(settings.live_cleanup.inline_draft);
             fs::remove_dir_all(directory).unwrap();
@@ -785,21 +593,13 @@ mod tests {
         fs::remove_dir_all(directory).unwrap();
     }
     #[test]
-    fn rejects_tts_and_audio_storage() {
+    fn rejects_tts_models() {
         let (store, directory) = test_store();
         let tts = AppSettings {
             model: "mistralai/voxtral-mini-tts-2603".into(),
             ..AppSettings::default()
         };
         assert!(store.save_settings(&tts).is_err());
-        let audio = AppSettings {
-            history: HistorySettings {
-                store_audio: true,
-                ..AppSettings::default().history
-            },
-            ..AppSettings::default()
-        };
-        assert!(store.save_settings(&audio).is_err());
         fs::remove_dir_all(directory).unwrap();
     }
 
@@ -867,7 +667,7 @@ mod tests {
     }
 
     #[test]
-    fn settings_dictionary_snippets_and_history_round_trip_privately() {
+    fn settings_and_dictionary_round_trip_privately() {
         let (store, directory) = test_store();
         let settings = AppSettings {
             language: "fr".into(),
@@ -882,55 +682,6 @@ mod tests {
 
         store.add_dictionary("Voxtral", "manual").unwrap();
         assert_eq!(store.dictionary().unwrap()[0].term, "Voxtral");
-        store
-            .save_snippet(None, "my email", "me@example.com")
-            .unwrap();
-        assert_eq!(store.snippets().unwrap()[0].expansion, "me@example.com");
-        store
-            .insert_history("Hello", "hello", Some("Notion"), 900, 0.000_1, "mini")
-            .unwrap();
-        assert_eq!(
-            store.history("Hell").unwrap()[0].app_bundle.as_deref(),
-            Some("Notion")
-        );
-
-        let columns: Vec<String> = {
-            let connection = store.connection().unwrap();
-            let mut statement = connection.prepare("PRAGMA table_info(history)").unwrap();
-            statement
-                .query_map([], |row| row.get(1))
-                .unwrap()
-                .collect::<rusqlite::Result<_>>()
-                .unwrap()
-        };
-        assert!(!columns
-            .iter()
-            .any(|column| column.contains("audio") && column != "audio_ms"));
-
-        fs::remove_dir_all(directory).unwrap();
-    }
-
-    #[test]
-    fn retention_purge_removes_only_expired_history() {
-        let (store, directory) = test_store();
-        store
-            .insert_history("new", "new", None, 1, 0.0, "mini")
-            .unwrap();
-        store
-            .insert_history("old", "old", None, 1, 0.0, "mini")
-            .unwrap();
-        store
-            .connection()
-            .unwrap()
-            .execute(
-                "UPDATE history SET created_at = unixepoch() - (40 * 86400) WHERE text='old'",
-                [],
-            )
-            .unwrap();
-        store.purge_history(30).unwrap();
-        let remaining = store.history("").unwrap();
-        assert_eq!(remaining.len(), 1);
-        assert_eq!(remaining[0].text, "new");
         fs::remove_dir_all(directory).unwrap();
     }
 }

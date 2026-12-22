@@ -172,8 +172,6 @@ async fn transcribe_local_live(
                     return Ok(Transcript {
                         text,
                         language: options.language.clone(),
-                        cost_usd: Some(0.0),
-                        segments: Vec::new(),
                     });
                 }
                 RealtimeEvent::Error(error) => anyhow::bail!(error),

@@ -1,11 +1,8 @@
-use serde::Serialize;
 use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::UI::WindowsAndMessaging::GUITHREADINFO;
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone)]
 pub struct FocusedApp {
-    pub name: String,
-    #[serde(skip)]
     keyboard_target: Option<KeyboardTarget>,
 }
 
@@ -119,11 +116,8 @@ impl FocusedApp {
 }
 
 pub fn current() -> FocusedApp {
-    let keyboard_target = keyboard_target();
-    let name = platform_title().unwrap_or_else(|| "Unknown application".into());
     FocusedApp {
-        name,
-        keyboard_target,
+        keyboard_target: keyboard_target(),
     }
 }
 
@@ -153,20 +147,4 @@ fn foreground_info() -> Option<(HWND, GUITHREADINFO)> {
         return None;
     }
     Some((window, info))
-}
-
-fn platform_title() -> Option<String> {
-    use windows::Win32::UI::WindowsAndMessaging::{
-        GetForegroundWindow, GetWindowTextLengthW, GetWindowTextW,
-    };
-    unsafe {
-        let window = GetForegroundWindow();
-        let length = GetWindowTextLengthW(window);
-        if length == 0 {
-            return None;
-        }
-        let mut buffer = vec![0u16; length as usize + 1];
-        let copied = GetWindowTextW(window, &mut buffer);
-        Some(String::from_utf16_lossy(&buffer[..copied as usize]))
-    }
 }

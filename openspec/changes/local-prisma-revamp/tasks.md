@@ -96,8 +96,8 @@ Archivos: STT, proveedores, IPC, ajustes y `dictum-cli`. Live conserva una sola 
 ## d2 — `chore/remove-legacy` (base: d1; ~2,000, dividir o `size:exception`)
 
 Archivos: `sync.rs`, `format.rs`, `store.rs` (historial/snippets/campos muertos, con tablas preservadas) y `Cargo.toml`. Tests: `-TestRust`.
-- [ ] d2.1 Retirar sync, historial, snippets y `expand_snippets`. Spec «Funciones eliminadas».
-- [ ] d2.3 Quitar las dependencias de sync que queden sin consumidores (`aes-gcm`, `argon2`, `rand`, `base64`, `url`).
+- [x] d2.1 Retirar sync, historial, snippets y `expand_snippets`. Spec «Funciones eliminadas».
+- [x] d2.3 Quitar las dependencias de sync que queden sin consumidores (`aes-gcm`, `argon2`, `rand`, `base64`, `url`).
 
 ## e — `docs/local-prisma-revamp` (base: d2; ~100)
 

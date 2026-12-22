@@ -109,3 +109,14 @@ Parte 9/11 con `size:exception`. Se adelantó desde d2 el retiro del formateador
 | d1.4 CLI y dependencias | La prueba anterior esperaba tráfico HTTP para transcribir | La CLI rechaza `--endpoint` y exige un modelo local | Se retiraron `async-trait`, `crc32fast`, `hmac`, `keyring`, `tokio-tungstenite` y `reqwest/multipart` |
 
 Pasaron 99 pruebas de Rust y 2 de integración de la CLI, 36 pruebas de frontend, `npx tsc --noEmit` y `git diff --check`. En Windows se seleccionó `rc.exe` para los recursos Tauri al ejecutar el script portátil. La prueba de inferencia con audio real compiló y quedó omitida porque requiere los modelos fijados y un WAV. Sync, historial y snippets siguen en d2. No se tocó el runtime diario ni el almacén de credenciales de Windows.
+
+## d2 ? chore/remove-legacy
+
+Parte 10/11 con size:exception. Se retiraron la sincronizaci?n cifrada, historial, snippets y coste de los ajustes, comandos y flujo de dictado. Batch inserta el texto corregido por vocabulario. La ?ltima dictaci?n vive en memoria. El inicio, el guardado de ajustes y la captura dejan de acceder a las tablas existentes de historial y snippets. SQLite conserva las tablas, sus filas y su esquema. Tambi?n se conservan los archivos de usuario y el diccionario.
+
+| Tarea | Base | RED | GREEN | Casos adicionales | REFACTOR |
+| --- | --- | --- | --- | --- | --- |
+| d2.1 Batch, SQLite y ajustes | 99 Rust y 36 frontend | Batch expand?a una frase de la fixture y los ajustes Rust y TS segu?an exponiendo history | Batch entrega el texto corregido al adaptador de inserci?n. Las filas de historial quedan intactas y se conserva el onboarding con ajustes v1 y v2 | Cancelaci?n antes de insertar, tabla heredada sin columnas a?adidas y recuperaci?n desde config.json | Se retir? el purgado de inicio, guardado y dictado, junto con los campos usados solo por historial. Pasaron 93 Rust y 36 frontend |
+| d2.3 Dependencias | Cinco dependencias directas exclusivas de sync | Los cinco usos directos estaban en sync.rs | Cargo regener? el lockfile con el toolchain port?til. Pasaron todos los destinos Rust | Cambio estructural del manifiesto. La verificaci?n usa el lockfile en modo --locked | Tauri y reqwest resuelven sus dependencias transitivas |
+
+Se retiraron aes-gcm, argon2, rand, base64 y url como dependencias directas. Pasaron 93 pruebas de biblioteca, 2 de integraci?n CLI, 36 de frontend, la comprobaci?n de tipos, cargo fmt y git diff --check. La prueba nativa con audio real compil? y qued? omitida porque requiere los modelos fijados y un WAV. Sigue pendiente la documentaci?n de e.1 y la importaci?n de carpetas extra?das de b3.1.

@@ -12,7 +12,6 @@ mod live_cleanup;
 mod model_commands;
 mod settings_migration;
 pub mod store;
-pub mod sync;
 pub mod transcribe;
 pub mod vocabulary;
 
@@ -45,10 +44,6 @@ pub fn run() {
         }
     };
     let loaded_settings = store.settings();
-    // Non-critical: never let history maintenance stop the app from starting.
-    if let Ok(settings) = &loaded_settings {
-        let _ = store.purge_history(settings.history.retention_days);
-    }
     let settings_available = loaded_settings.is_ok();
     let settings = loaded_settings.unwrap_or_default();
 
@@ -122,15 +117,10 @@ pub fn run() {
             vocab_commands::delete_vocab_entry,
             vocab_commands::toggle_vocab_entry,
             vocab_commands::test_vocabulary,
-            commands::get_history,
-            commands::delete_history,
             commands::copy_text,
             commands::add_dictionary_term,
             commands::remove_dictionary_term,
             commands::learn_correction,
-            commands::save_snippet,
-            commands::remove_snippet,
-            commands::run_sync,
             commands::open_permissions
         ])
         .on_window_event(|window, event| {

@@ -20,7 +20,6 @@ pub struct AudioChunk {
 
 pub struct AudioCapture {
     pub chunks: Vec<AudioChunk>,
-    pub duration_ms: u64,
     pub realtime_complete: bool,
 }
 
@@ -38,7 +37,6 @@ struct ActiveRecording {
     samples: Arc<Mutex<Vec<f32>>>,
     sample_rate: u32,
     channels: usize,
-    started: Instant,
     whisper_mode: bool,
     realtime_complete: Arc<AtomicBool>,
 }
@@ -179,7 +177,6 @@ impl AudioRecorder {
             samples,
             sample_rate,
             channels,
-            started: Instant::now(),
             realtime_complete,
             whisper_mode,
         });
@@ -198,7 +195,6 @@ impl AudioRecorder {
             .finished
             .recv_timeout(Duration::from_secs(2))
             .context("microphone stream did not stop cleanly")?;
-        let elapsed_ms = recording.started.elapsed().as_millis() as u64;
         let samples = std::mem::take(&mut *recording.samples.lock().unwrap());
         let mono = downmix(&samples, recording.channels);
         let mut normalized = resample_linear(&mono, recording.sample_rate, TARGET_RATE);
@@ -217,7 +213,6 @@ impl AudioRecorder {
         let chunks = encode_chunks(trimmed)?;
         Ok(AudioCapture {
             chunks,
-            duration_ms: elapsed_ms,
             realtime_complete: recording.realtime_complete.load(Ordering::SeqCst),
         })
     }

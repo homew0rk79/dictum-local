@@ -2,6 +2,7 @@
   "onboardingComplete": true,
   "setupVerified": true,
   "history": { "retentionDays": "broken" },
+  "injection": 42,
   "liveCleanup": { "enabled": false, "pasteAtEnd": true, "inlineDraft": true },
   "futureField": { "ignored": true }
 }
