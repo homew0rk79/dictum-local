@@ -34,7 +34,8 @@ pub fn validate(d: &Draft, others: &[Entry]) -> Result<Draft, VocabError>;
 ```
 
 - **Validación:** el término y las variantes ocupan como mucho 80 bytes, empiezan y terminan en un carácter alfanumérico y no contienen `<>=` ni caracteres de control. Las variantes repetidas dentro de una misma entrada se deduplican.
-- **Colisiones:** una variante no puede tener el mismo `norm` que ningún término (incluido el propio) ni que otra variante. Así `apply` es idempotente.
+- **Colisiones:** una variante no puede tener la misma clave que ningún término (incluido el propio) ni que una variante de otra entrada. La clave unifica espacios y guiones además del plegado Unicode.
+- **Una pasada:** `apply` es determinista y conserva el texto si no contiene variantes activas. Solo examina el texto de entrada. Con `A B` como término y `B C` como variante, `B C C` produce `A B C`, aunque una nueva llamada podría corregir el sufijo.
 - **Migración v1:**
   - `ALTER dictionary ADD enabled INTEGER NOT NULL DEFAULT 1`.
   - `ALTER dictionary ADD note TEXT NOT NULL DEFAULT ''`.

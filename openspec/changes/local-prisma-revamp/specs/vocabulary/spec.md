@@ -23,7 +23,7 @@ El sistema MUST almacenar por entrada: término canónico, variantes, nota y `en
 
 ### Requirement: Validación de entradas y colisiones
 
-Rust MUST ser el validador. Se MUST rechazar: término vacío; término duplicado; variante vacía; variante que, normalizada, coincida con otro término o con otra variante (de esta u otra entrada). Un error MUST identificar el conflicto y no guardar nada.
+Rust MUST ser el validador. Se MUST rechazar un término vacío o duplicado, una variante vacía, y cualquier variante cuya clave normalizada coincida con un término (incluido el propio) o con una variante de otra entrada. Las variantes repetidas dentro de la misma entrada se deduplican. Un error MUST identificar el conflicto y no guardar nada.
 
 #### Scenario: Término duplicado
 - GIVEN existe "Claude Code"
@@ -42,7 +42,7 @@ Rust MUST ser el validador. Se MUST rechazar: término vacío; término duplicad
 
 ### Requirement: Reemplazo determinista
 
-`vocabulary::apply(text, entries)` MUST devolver el texto corregido y la lista de correcciones aplicadas. MUST ignorar mayúsculas y acentos al comparar, respetar límites de palabra, preferir la variante más larga y hacer una sola pasada. Solo las entradas habilitadas MUST aplicarse. El resultado MUST ser el término canónico tal como se escribió.
+`vocabulary::apply(text, entries)` MUST devolver el texto corregido y la lista de correcciones aplicadas. MUST ignorar mayúsculas y acentos al comparar, respetar límites de palabra, preferir la variante más larga y hacer una sola pasada. Solo las entradas habilitadas MUST aplicarse. El resultado MUST ser el término canónico tal como se escribió. La misma entrada y el mismo vocabulario MUST producir el mismo resultado.
 
 #### Scenario: Reemplazo básico
 - GIVEN "Claude Code" con variante "cloud code"
@@ -50,8 +50,8 @@ Rust MUST ser el validador. Se MUST rechazar: término vacío; término duplicad
 - THEN el resultado es "abre Claude Code ahora" con 1 corrección
 
 #### Scenario: Mayúsculas y acentos
-- GIVEN "Taurí" con variante "tauri"
-- WHEN se aplica a "usa TAURI hoy"
+- GIVEN "Taurí" con variante "táury"
+- WHEN se aplica a "usa TAURY hoy"
 - THEN el resultado es "usa Taurí hoy"
 
 #### Scenario: Límites de palabra
@@ -69,10 +69,15 @@ Rust MUST ser el validador. Se MUST rechazar: término vacío; término duplicad
 - WHEN se aplica a "cloud code"
 - THEN el texto no cambia y no hay correcciones
 
-#### Scenario: Idempotencia
-- GIVEN cualquier conjunto de entradas válidas
-- WHEN se aplica dos veces al mismo texto
-- THEN la segunda pasada no produce correcciones
+#### Scenario: Sin variantes habilitadas en el texto
+- GIVEN un texto sin variantes de entradas habilitadas
+- WHEN se aplica el vocabulario
+- THEN el texto queda igual y la lista de correcciones está vacía
+
+#### Scenario: Una sola pasada
+- GIVEN el término "A B" con variante "B C"
+- WHEN se aplica a "B C C"
+- THEN el resultado es "A B C" con 1 corrección
 
 ### Requirement: Probar usa el mismo motor
 
