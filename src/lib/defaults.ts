@@ -1,6 +1,7 @@
 import type { AppSettings, BootstrapData } from "./types";
 
 export const defaultSettings: AppSettings = {
+  settingsSchema: 2,
   uiLanguage: "es",
   setupVerified: false,
   providerModels: {},

@@ -31,6 +31,7 @@ export function ModelsScreen({ settings, onSelected }: { settings: AppSettings; 
   const [rows, setRows] = useState<ModelStatus[]>();
   const [progress, setProgress] = useState<Record<string, DownloadProgress | undefined>>({});
   const [busy, setBusy] = useState(false);
+  const [dismissedMissing, setDismissedMissing] = useState<string>();
   const [error, setError] = useState<Key>();
   const refresh = useCallback(() => api.list().then(setRows).catch(() => setError("models.error")), []);
 
@@ -60,12 +61,15 @@ export function ModelsScreen({ settings, onSelected }: { settings: AppSettings; 
 
   const selected = [settings.provider === "offline" ? settings.model : "",
     settings.realtime.enabled && settings.realtime.provider === "offline" ? settings.realtime.model : ""].filter(Boolean);
+  const missing = rows && selected.filter(id => !rows.some(row => row.model.id === id && row.installed)).join(",");
   return <section className="page prisma-models">
     <h1>{t("nav.models")}</h1>
     {error && <p role="alert" className="field-error">{t(error)}</p>}
     {!desktop && <p role="status">{t("vocab.desktopOnly")}</p>}
-    {rows && selected.some(id => !rows.some(row => row.model.id === id && row.installed)) &&
-      <p role="status" className="models-missing">{t("models.missing")}</p>}
+    {missing && missing !== dismissedMissing && <div className="models-missing">
+      <span role="status">{t("models.missing")}</span>
+      <button type="button" className="button secondary" onClick={() => setDismissedMissing(missing)}>{t("models.dismiss")}</button>
+    </div>}
     <section className="card models-list">
       <h2>{t("models.speech")}</h2>
       {!rows && !error && <p role="status">{t("models.loading")}</p>}

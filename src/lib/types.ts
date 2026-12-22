@@ -15,6 +15,7 @@ export interface FormattingSettings {
 }
 
 export interface AppSettings {
+  settingsSchema: number;
   uiLanguage: Language;
   setupVerified: boolean;
   providerModels: Record<string, string>;

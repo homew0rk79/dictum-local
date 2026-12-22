@@ -1,0 +1,13 @@
+{
+  "settingsSchema": 1,
+  "provider": "openrouter",
+  "model": "openai/gpt-4o-transcribe",
+  "fallbackProvider": "groq",
+  "allowCloudFallback": true,
+  "realtime": { "provider": "mistral", "model": "voxtral-mini-transcribe-realtime-2602" },
+  "uiLanguage": "fr",
+  "onboardingComplete": true,
+  "setupVerified": false,
+  "hotkey": { "mode": "toggle", "combo": "CommandOrControl+Alt+D" },
+  "liveCleanup": { "enabled": true, "pasteAtEnd": false, "inlineDraft": true }
+}

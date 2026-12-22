@@ -8,6 +8,8 @@ use directories::ProjectDirs;
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 
+use crate::{settings_migration, transcribe::native::ModelManager};
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HotkeySettings {
@@ -87,6 +89,8 @@ pub struct SyncSettings {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct AppSettings {
+    #[serde(default)]
+    pub settings_schema: u32,
     pub ui_language: String,
     pub setup_verified: bool,
     pub provider_models: std::collections::HashMap<String, String>,
@@ -116,6 +120,7 @@ pub struct AppSettings {
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
+            settings_schema: settings_migration::CURRENT_SCHEMA,
             ui_language: "es".into(),
             setup_verified: false,
             provider_models: Default::default(),
@@ -276,9 +281,6 @@ impl ProviderManifest {
 /// live typing can't work in hold-to-talk - the held modifiers turn typed characters into
 /// shortcuts - so that pairing resolves in favour of a shortcut behavior live mode can use.
 fn normalize(mut settings: AppSettings) -> AppSettings {
-    if settings.ui_language == "fr" {
-        settings.ui_language = "es".into();
-    }
     if settings.realtime.enabled && settings.hotkey.mode == "hold" {
         settings.hotkey.mode = "toggle".into();
     }
@@ -394,37 +396,53 @@ impl Store {
 
     pub fn settings(&self) -> Result<AppSettings> {
         let connection = self.connection()?;
-        let raw: Option<String> = connection
-            .query_row("SELECT value FROM settings WHERE key='app'", [], |row| {
-                row.get(0)
-            })
-            .optional()?;
-        let settings: AppSettings = if let Some(raw) = &raw {
-            serde_json::from_str(raw).unwrap_or_default()
-        } else if self.config_path.exists() {
-            serde_json::from_slice(&fs::read(&self.config_path)?).unwrap_or_default()
-        } else {
-            AppSettings::default()
-        };
-        let mut settings = settings;
-        if settings.formatting.provider.is_none()
-            && settings.provider != "offline"
-            && settings.provider != "local"
-        {
-            settings.formatting.provider = Some(settings.provider.clone());
-        }
-        if settings.onboarding_complete {
-            let previous = raw
+        loop {
+            let raw: Option<String> = connection
+                .query_row("SELECT value FROM settings WHERE key='app'", [], |row| {
+                    row.get(0)
+                })
+                .optional()?;
+            let stored = raw
                 .as_deref()
-                .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok());
-            if previous
-                .as_ref()
-                .is_some_and(|s| s.get("setupVerified").is_none())
-            {
-                settings.setup_verified = true;
+                .and_then(|raw| settings_migration::parse(raw.as_bytes()));
+            let from_backup = stored.is_none();
+            let mut settings = if let Some(settings) = stored {
+                settings
+            } else {
+                match fs::read(&self.config_path) {
+                    Ok(backup) => settings_migration::parse(&backup)
+                        .context("invalid config.json settings")?,
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound && raw.is_none() => {
+                        return Ok(AppSettings::default());
+                    }
+                    Err(error) => {
+                        return Err(error)
+                            .context("could not recover application settings from config.json")
+                    }
+                }
+            };
+            let needs_migration = settings.settings_schema < settings_migration::CURRENT_SCHEMA;
+            if needs_migration {
+                settings_migration::migrate_legacy(
+                    &mut settings,
+                    &ModelManager::new(self.model_dir()).list(),
+                );
+            }
+            settings = normalize(settings);
+            if !needs_migration && !from_backup {
+                return Ok(settings);
+            }
+            // Keep config.json available for recovery. Only rewrite the SQLite row we read.
+            let migrated = serde_json::to_string_pretty(&settings)?;
+            let written = connection.execute(
+                "INSERT INTO settings(key,value) VALUES('app',?1)
+                 ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE settings.value IS ?2",
+                params![migrated, raw],
+            )?;
+            if written != 0 {
+                return Ok(settings);
             }
         }
-        Ok(normalize(settings))
     }
 
     pub fn save_settings(&self, settings: &AppSettings) -> Result<()> {
@@ -675,7 +693,9 @@ impl Store {
             self.provider(id)?;
         }
         anyhow::ensure!(
-            matches!(settings.ui_language.as_str(), "auto" | "en" | "es" | "fr"),
+            matches!(settings.ui_language.as_str(), "auto" | "en" | "es")
+                || (settings.settings_schema < settings_migration::CURRENT_SCHEMA
+                    && settings.ui_language == "fr"),
             "unsupported interface language"
         );
         for endpoint in settings.provider_endpoints.values() {
@@ -771,6 +791,9 @@ fn validate_manifest(manifest: &ProviderManifest) -> Result<()> {
 mod tests {
     use super::*;
 
+    const LEGACY_CLOUD: &str = include_str!("../tests/fixtures/legacy-cloud-config.json");
+    const LEGACY_DAMAGED: &str = include_str!("../tests/fixtures/legacy-damaged-config.json");
+
     fn test_store() -> (Store, PathBuf) {
         let directory =
             std::env::temp_dir().join(format!("dictum-store-test-{}", uuid::Uuid::new_v4()));
@@ -840,13 +863,13 @@ mod tests {
     }
 
     #[test]
-    fn supports_spanish_and_reads_legacy_french_as_spanish() {
+    fn supports_both_interface_languages() {
         let (store, directory) = test_store();
         let mut settings = AppSettings::default();
-        for (saved, expected) in [("es", "es"), ("fr", "es"), ("en", "en")] {
-            settings.ui_language = saved.into();
+        for language in ["es", "en"] {
+            settings.ui_language = language.into();
             store.save_settings(&settings).unwrap();
-            assert_eq!(store.settings().unwrap().ui_language, expected);
+            assert_eq!(store.settings().unwrap().ui_language, language);
         }
         fs::remove_dir_all(directory).unwrap();
     }
@@ -887,9 +910,10 @@ mod tests {
         fs::remove_dir_all(directory).unwrap();
     }
     #[test]
-    fn old_settings_migrate_without_losing_provider_and_history_charges_are_unknown() {
+    fn old_settings_keep_formatting_preferences_and_history_charges_are_unknown() {
         let (store, directory) = test_store();
         let mut old = serde_json::to_value(AppSettings::default()).unwrap();
+        old.as_object_mut().unwrap().remove("settingsSchema");
         old["onboardingComplete"] = serde_json::json!(true);
         old["provider"] = serde_json::json!("mistral");
         old["model"] = serde_json::json!("voxtral-mini-latest");
@@ -909,7 +933,7 @@ mod tests {
             )
             .unwrap();
         let settings = store.settings().unwrap();
-        assert_eq!(settings.provider, "mistral");
+        assert_eq!(settings.provider, "offline");
         assert_eq!(settings.live_cleanup, LiveCleanupSettings::default());
         assert_eq!(settings.formatting.provider.as_deref(), Some("mistral"));
         assert!(settings.setup_verified);
@@ -934,6 +958,103 @@ mod tests {
         let history = store.history("new").unwrap();
         assert!(history[0].cost_known);
         assert_eq!(history[0].segments[0]["start"], 1.2);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn migrates_cloud_settings_once_with_an_installed_model_and_keeps_user_data() {
+        let (store, directory) = test_store();
+        for id in ["whisper-small", "parakeet-v3"] {
+            let model = store.model_dir().join(id);
+            fs::create_dir_all(&model).unwrap();
+            fs::write(model.join("ready.json"), "{}").unwrap();
+        }
+        fs::write(&store.config_path, LEGACY_CLOUD).unwrap();
+        let connection = store.connection().unwrap();
+        connection
+            .execute_batch(
+                "INSERT INTO history(text, created_at) VALUES('old dictation', 42);
+             INSERT INTO snippets(trigger, expansion) VALUES('sig', 'old signature');",
+            )
+            .unwrap();
+        let provider_path = store.provider_dir.join("custom.json");
+        fs::write(&provider_path, "{}").unwrap();
+
+        let settings = store.settings().unwrap();
+        assert_eq!(settings.provider, "offline");
+        assert_eq!(settings.model, "parakeet-v3");
+        assert_eq!(settings.fallback_provider, None);
+        assert_eq!(settings.realtime.provider, "offline");
+        assert_eq!(settings.realtime.model, "nemotron-streaming");
+        assert_eq!(settings.ui_language, "auto");
+        assert!(settings.onboarding_complete && !settings.setup_verified);
+        assert_eq!(settings.hotkey.combo, "CommandOrControl+Alt+D");
+        assert!(settings.live_cleanup.enabled && settings.live_cleanup.paste_at_end);
+        assert!(settings.live_cleanup.inline_draft);
+        let saved: String = connection
+            .query_row("SELECT value FROM settings WHERE key='app'", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&saved).unwrap()["settingsSchema"],
+            2
+        );
+        connection
+            .execute_batch(
+                "CREATE TRIGGER reject_settings_rewrite BEFORE UPDATE ON settings
+            BEGIN SELECT RAISE(ABORT, 'unexpected settings rewrite'); END;",
+            )
+            .unwrap();
+        assert_eq!(store.settings().unwrap().model, "parakeet-v3");
+        assert_eq!(store.history("").unwrap()[0].text, "old dictation");
+        assert_eq!(store.snippets().unwrap()[0].expansion, "old signature");
+        assert_eq!(fs::read_to_string(provider_path).unwrap(), "{}");
+        drop(connection);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn recovers_onboarding_from_damaged_fields_or_the_config_backup() {
+        for raw in [LEGACY_DAMAGED, "{\"onboardingComplete\":true,"] {
+            let (store, directory) = test_store();
+            if raw != LEGACY_DAMAGED {
+                fs::write(&store.config_path, LEGACY_DAMAGED).unwrap();
+            }
+            store
+                .connection()
+                .unwrap()
+                .execute("INSERT INTO settings(key,value) VALUES('app',?1)", [raw])
+                .unwrap();
+            let settings = store.settings().unwrap();
+            assert!(settings.onboarding_complete && settings.setup_verified);
+            assert_eq!(settings.model, "whisper-base");
+            assert_eq!(settings.history.retention_days, 30);
+            assert!(settings.live_cleanup.enabled && settings.live_cleanup.paste_at_end);
+            assert!(settings.live_cleanup.inline_draft);
+            fs::remove_dir_all(directory).unwrap();
+        }
+    }
+
+    #[test]
+    fn leaves_unrecoverable_settings_in_place() {
+        let (store, directory) = test_store();
+        let connection = store.connection().unwrap();
+        let damaged = "{\"onboardingComplete\":true,";
+        connection
+            .execute(
+                "INSERT INTO settings(key,value) VALUES('app',?1)",
+                [damaged],
+            )
+            .unwrap();
+        assert!(store.settings().is_err());
+        let raw: String = connection
+            .query_row("SELECT value FROM settings WHERE key='app'", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(raw, damaged);
+        drop(connection);
         fs::remove_dir_all(directory).unwrap();
     }
     #[test]

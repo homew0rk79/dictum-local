@@ -86,3 +86,13 @@ El panel usa el resultado de `check_ollama` y el modelo de `settings.liveCleanup
 | b4.3 Limpieza | 19 pruebas de integración y regresión previas al borrado | Limpieza estructural con pruebas de regresión como base | 36 pruebas de frontend aprobadas tras retirar las rutas y sus pruebas obsoletas | La cápsula y los destinos Prisma existentes siguen cubiertos | Los IPC activos usan los módulos de cada feature |
 
 Pasaron `npm test`, `npx tsc --noEmit` y `git diff --check`. El tema persiste en el almacenamiento del WebView y el idioma se guarda mediante `save_settings`. El dictado de prueba reutiliza la captura de escritorio. Queda pendiente verificar micrófono, atajos, inicio con Windows y dictado en WebView2 real.
+
+## c · feat/settings-migration
+
+| Tarea | Base | RED | GREEN | Casos adicionales | REFACTOR |
+| --- | --- | --- | --- | --- | --- |
+| c.1 Migración offline | 121 Rust y 36 frontend | Conservaba OpenRouter y el aviso no se podía cerrar | Ajustes v2, proveedor local y aviso descartable | Parakeet preferido, otro instalado, selección local válida y `whisper-base` sin instalación. Pulido probado en ambas direcciones y apagado | 126 Rust y 36 frontend aprobadas |
+| c.2 Lectura y persistencia | 121 Rust | Un campo mal tipado reiniciaba el onboarding | Conserva onboarding, datos y ajustes válidos. La segunda lectura omite la escritura | JSON truncado recuperado desde `config.json` y error con datos intactos si falta el respaldo | 126 Rust aprobadas |
+| Extra · Inicio con Windows | 121 Rust | Faltaba el selector del comando | El iniciador portátil se registra de forma literal | Variable ausente o vacía conserva el ejecutable entre comillas y `--hidden` | 126 Rust aprobadas |
+
+La migración guarda v2 en SQLite y conserva `config.json` como respaldo. Pasa francés a `auto` según la especificación, retira el proveedor de respaldo para transcripción y conserva la inferencia de verificación de las versiones que omitían `setupVerified`. Pasaron `npx tsc --noEmit` y `git diff --check`. Las pruebas de inicio con Windows ejecutan el selector puro.
