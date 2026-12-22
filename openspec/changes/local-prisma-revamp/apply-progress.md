@@ -39,3 +39,9 @@ a2.4 queda abierta para otro PR por el presupuesto de revisión. El sync heredad
 | b0.2 Shell, tema e IPC | 30 frontend | Faltaban el shell y el envoltorio IPC | 34 frontend. Navegación, destino activo, catálogo local y fallback IPC | Las pruebas pasan tras reutilizar el catálogo heredado |
 
 El tema sigue a Windows. El selector persistente queda para b4. Las pantallas heredadas conservan el texto en inglés hasta su migración. Quedan por mover el bootstrap de `src/App.tsx` y los controles compartidos. La activación de modelos desde Modelos corresponde a b3.
+
+## b1 · feat/ui-home-capsule
+
+| Tarea | Base | RED | GREEN | REFACTOR |
+| --- | --- | --- | --- | --- |
+| b1.1 Inicio | 34 frontend | Faltaba Inicio. El guardado aún no actualizaba Vocabulario | 2 pruebas nuevas. Vacío, evento, crudo y final, copiado, colisión y guardado | La selección se lee del texto crudo al abrir el diálogo. Pruebas y tipos aprobados |

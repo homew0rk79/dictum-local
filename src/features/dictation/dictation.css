@@ -1,0 +1,25 @@
+.prisma-home h1 { margin-bottom: 15px; }
+.prisma-dictation { display: grid; grid-template-columns: 1fr minmax(155px, 25%); gap: 14px; }
+.prisma-console {
+  position: relative; isolation: isolate; overflow: hidden; display: grid; justify-items: start; align-content: center;
+  gap: 14px; min-height: 185px; padding: 20px; border-radius: var(--radius);
+  background: var(--console); color: var(--console-ink);
+}
+.prisma-console-wave { position: absolute; inset: 0 0 0 auto; width: 47%; height: 100%; opacity: .25; z-index: -1; }
+.shell .prisma-console .record-button { width: 53px; height: 53px; background: #cfadff; color: #302044; box-shadow: none; }
+.prisma-console kbd { display: inline-block; box-shadow: none; background: #ffffff22; border-color: #ffffff30; color: inherit; }
+.prisma-engine { display: grid; align-content: start; gap: 8px; overflow-wrap: anywhere; }
+.prisma-engine span, .prisma-transcript label { color: var(--muted); }
+.prisma-transcript { margin-top: 14px; }
+.prisma-transcripts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 12px 0; }
+.prisma-transcripts > * { padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); }
+.prisma-transcripts > div { background: var(--soft); }
+.prisma-transcripts p, .prisma-transcripts textarea { margin: 5px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
+.prisma-transcripts textarea { width: 100%; resize: vertical; border: 0; background: transparent; font: inherit; }
+.prisma-transcript ul { margin: 0 0 12px; padding-inline-start: 20px; }
+.prisma-term { position: static; width: 100%; margin: 12px 0 0; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper); color: var(--ink); }
+.prisma-term label { display: block; margin-bottom: 10px; }
+.prisma-term button + button { margin-inline-start: 8px; }
+@media (max-width: 680px) {
+  .prisma-dictation, .prisma-transcripts { grid-template-columns: 1fr; }
+}
