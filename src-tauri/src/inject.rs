@@ -19,7 +19,7 @@ enum SavedClipboard {
     Empty,
 }
 
-/// Two dictations pasted back to back (or a command-mode replace right after a dictation) can
+/// Two dictations pasted back to back can
 /// each call paste() within the same restore window. Each call used to independently save/
 /// restore the clipboard, so a later call could capture an *earlier call's dictated text* as
 /// "the clipboard to restore" instead of the user's real previous clipboard - and whichever
@@ -46,11 +46,6 @@ pub fn inject(text: &str, mode: &str) -> Result<()> {
         "keystroke" => type_text(text),
         _ => paste(text).or_else(|_| type_text(text)),
     }
-}
-
-pub fn replace_previous(text: &str, previous: &str, mode: &str) -> Result<()> {
-    select_left(previous.encode_utf16().count())?;
-    inject(text, mode)
 }
 
 fn select_left(length: usize) -> Result<()> {
@@ -106,7 +101,7 @@ pub fn live_update(previous: &str, next: &str) -> Result<()> {
     let to_delete = previous[prefix_len..].encode_utf16().count();
     let mut enigo =
         Enigo::new(&Settings::default()).context("could not initialize system input")?;
-    // Defensively release modifiers an earlier paste()/replace_previous() call may have left
+    // Defensively release modifiers an earlier paste() call may have left
     // physically held if its own release keystroke silently failed - Backspace while Control is
     // still down reads to most editors as "delete the previous word", not one character, which
     // would explain far more disappearing than a single Backspace should ever cause.
@@ -131,7 +126,7 @@ pub fn live_update(previous: &str, next: &str) -> Result<()> {
 /// apart. A pure append can never do that: there's nothing to miscount, so partial deltas
 /// arriving faster than the app can keep up with just queue up correctly instead of corrupting
 /// anything. The one-time Backspace-based cleanup in live_update is reserved for the end of the
-/// dictation (formatting's polish, or cancellation), when there's no further competing traffic.
+/// dictation (polish or cancellation), when there's no further competing traffic.
 pub fn type_only(text: &str) -> Result<()> {
     type_text(text)
 }

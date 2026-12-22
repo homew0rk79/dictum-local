@@ -95,7 +95,7 @@ it("downloads and selects a local model, tries dictation and persists completion
     if (command === "bootstrap") return { ...browserBootstrap, settings: saved };
     if (command === "list_local_models") return [row];
     if (command === "download_local_model") row.installed = true;
-    if (command === "select_model") return saved = { ...saved, provider: "offline", model: row.model.id };
+    if (command === "select_model") return saved = { ...saved, model: row.model.id };
     if (command === "check_ollama") return { reachable: false, local_only: null, model_present: false, model: null };
     if (command === "save_settings" && args) {
       if (args.settings.onboardingComplete && rejectCompletion) throw new Error("Save failed");

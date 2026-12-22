@@ -30,8 +30,7 @@ pub fn validate(combo: &str) -> Result<()> {
 pub fn check_available(app: &AppHandle, settings: &AppSettings, combo: &str) -> Result<()> {
     let candidate = Shortcut::from_str(combo).context("invalid shortcut")?;
     let current = Shortcut::from_str(&settings.hotkey.combo).ok();
-    let command = Shortcut::from_str(&settings.command_hotkey).ok();
-    if current.as_ref() == Some(&candidate) || command.as_ref() == Some(&candidate) {
+    if current.as_ref() == Some(&candidate) {
         return Ok(());
     }
     anyhow::ensure!(
@@ -46,23 +45,13 @@ pub fn check_available(app: &AppHandle, settings: &AppSettings, combo: &str) -> 
 }
 
 pub fn register(app: &AppHandle, settings: &AppSettings) -> Result<()> {
-    let command =
-        Shortcut::from_str(&settings.command_hotkey).context("invalid command shortcut")?;
-    if settings.hotkey.mode != "doubleTap" {
-        let dictation =
-            Shortcut::from_str(&settings.hotkey.combo).context("invalid dictation shortcut")?;
-        anyhow::ensure!(
-            dictation != command,
-            "dictation and command shortcuts must be different"
-        );
-    }
+    let dictation = (settings.hotkey.mode != "doubleTap")
+        .then(|| Shortcut::from_str(&settings.hotkey.combo).context("invalid dictation shortcut"))
+        .transpose()?;
     app.global_shortcut().unregister_all()?;
-    if settings.hotkey.mode != "doubleTap" {
-        app.global_shortcut().register(
-            Shortcut::from_str(&settings.hotkey.combo).context("invalid dictation shortcut")?,
-        )?;
+    if let Some(dictation) = dictation {
+        app.global_shortcut().register(dictation)?;
     }
-    app.global_shortcut().register(command)?;
     // Do not register or unregister another global shortcut from this callback's call path:
     // on Windows that re-entrant operation can deadlock the shortcut manager as soon as the
     // dictation shortcut is pressed. Escape and the optional double tap are observed here
@@ -75,26 +64,15 @@ fn cancel_shortcut() -> Result<Shortcut> {
     Shortcut::from_str("Escape").context("could not create the cancel shortcut")
 }
 
-pub fn handle(app: &AppHandle, shortcut: &Shortcut, event: ShortcutEvent) {
+pub fn handle(app: &AppHandle, _shortcut: &Shortcut, event: ShortcutEvent) {
     let state = app.state::<AppState>();
     let Ok(settings) = state.store.settings() else {
         return;
     };
-    let command = Shortcut::from_str(&settings.command_hotkey).ok().as_ref() == Some(shortcut);
-    if command {
-        if event.state() == ShortcutState::Pressed && debounced(&state) {
-            if state.audio.is_active() {
-                tauri::async_runtime::spawn(commands::stop_pipeline(app.clone()));
-            } else {
-                let _ = commands::start(app, &state, true);
-            }
-        }
-        return;
-    }
     if settings.hotkey.mode == "hold" {
         match event.state() {
             ShortcutState::Pressed => {
-                let _ = commands::start(app, &state, false);
+                let _ = commands::start(app, &state);
             }
             ShortcutState::Released => {
                 tauri::async_runtime::spawn(commands::stop_pipeline(app.clone()));
@@ -104,7 +82,7 @@ pub fn handle(app: &AppHandle, shortcut: &Shortcut, event: ShortcutEvent) {
         if state.audio.is_active() {
             tauri::async_runtime::spawn(commands::stop_pipeline(app.clone()));
         } else {
-            let _ = commands::start(app, &state, false);
+            let _ = commands::start(app, &state);
         }
     }
 }
@@ -167,7 +145,7 @@ fn start_keyboard_listener(app: AppHandle) {
                     if state.audio.is_active() {
                         tauri::async_runtime::spawn(commands::stop_pipeline(listener_app.clone()));
                     } else {
-                        let _ = commands::start(&listener_app, &state, false);
+                        let _ = commands::start(&listener_app, &state);
                     }
                 }
             });

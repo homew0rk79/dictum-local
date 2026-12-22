@@ -1,4 +1,3 @@
-use std::collections::HashMap;
 use std::sync::{
     atomic::{AtomicBool, AtomicU64, Ordering},
     Mutex,
@@ -12,21 +11,19 @@ use tokio_util::sync::CancellationToken;
 
 use crate::audio::{AudioDevice, AudioRecorder};
 use crate::focus::{self, FocusedApp};
-use crate::format::{self, FormatIntent, FormatProvider};
+use crate::format;
 use crate::live_cleanup::{self, Preview, PreviewState, Ticket};
-use crate::store::{AppSettings, DictionaryTerm, HistoryItem, ProviderManifest, Snippet, Store};
-use crate::transcribe::{create_provider, TranscribeError, TranscribeOpts};
-use crate::{autostart, hotkey, inject, keychain, sync, vocabulary};
+use crate::store::{AppSettings, DictionaryTerm, HistoryItem, Snippet, Store};
+use crate::transcribe::{native::NativeProvider, TranscribeError, TranscribeOpts};
+use crate::{autostart, hotkey, inject, sync, vocabulary};
 
 pub struct AppState {
     pub store: Store,
     pub models: crate::transcribe::native::ModelManager,
     pub audio: AudioRecorder,
-    pub command_mode: AtomicBool,
     pub busy: AtomicBool,
     pub paused: AtomicBool,
     pub target_app: Mutex<Option<FocusedApp>>,
-    pub last_inserted: Mutex<Option<String>>,
     last_dictation: Mutex<Option<LastDictation>>,
     pub last_shortcut: Mutex<Option<Instant>>,
     pub realtime_final: Mutex<Option<String>>,
@@ -55,11 +52,9 @@ impl AppState {
             models: crate::transcribe::native::ModelManager::new(store.model_dir()),
             store,
             audio: AudioRecorder::default(),
-            command_mode: AtomicBool::new(false),
             busy: AtomicBool::new(false),
             paused: AtomicBool::new(false),
             target_app: Mutex::new(None),
-            last_inserted: Mutex::new(None),
             last_dictation: Mutex::new(None),
             last_shortcut: Mutex::new(None),
             realtime_final: Mutex::new(None),
@@ -78,14 +73,9 @@ impl AppState {
 #[serde(rename_all = "camelCase")]
 pub struct BootstrapData {
     settings: AppSettings,
-    /// Per provider, a masked preview of the stored key (e.g. "••••••••a1b2"), present only for
-    /// providers that actually have one saved. Lets the UI show *which* key is in place instead
-    /// of prompting as if none existed, without ever handing the secret back to the frontend.
-    api_key_hints: HashMap<String, String>,
     devices: Vec<AudioDevice>,
     dictionary: Vec<DictionaryTerm>,
     snippets: Vec<Snippet>,
-    providers: Vec<ProviderManifest>,
     version: &'static str,
 }
 
@@ -106,23 +96,11 @@ struct DictationEvent<'a> {
 #[tauri::command]
 pub fn bootstrap(state: State<'_, AppState>) -> Result<BootstrapData, String> {
     let settings = state.store.settings().map_err(display)?;
-    let providers = state.store.providers().map_err(display)?;
-    let api_key_hints = providers
-        .iter()
-        .filter_map(|provider| {
-            keychain::get(&provider.id)
-                .ok()
-                .flatten()
-                .map(|key| (provider.id.clone(), mask_api_key(&key)))
-        })
-        .collect();
     Ok(BootstrapData {
         settings,
-        api_key_hints,
         devices: AudioRecorder::devices().unwrap_or_default(),
         dictionary: state.store.dictionary().map_err(display)?,
         snippets: state.store.snippets().map_err(display)?,
-        providers,
         version: env!("CARGO_PKG_VERSION"),
     })
 }
@@ -139,7 +117,6 @@ pub fn save_settings(
     let previous = state.store.settings().map_err(display)?;
     state.store.validate_settings(&settings).map_err(display)?;
     hotkey::check_available(&app, &previous, &settings.hotkey.combo).map_err(display)?;
-    hotkey::check_available(&app, &previous, &settings.command_hotkey).map_err(display)?;
     if let Err(error) = hotkey::register(&app, &settings) {
         let _ = hotkey::register(&app, &previous);
         return Err(display(error));
@@ -169,7 +146,6 @@ pub fn save_settings(
     }
     if settings.live_cleanup != previous.live_cleanup
         || settings.realtime.enabled != previous.realtime.enabled
-        || settings.realtime.provider != previous.realtime.provider
         || settings.realtime.model != previous.realtime.model
     {
         invalidate_live_cleanup(&app, &state);
@@ -179,91 +155,6 @@ pub fn save_settings(
         .purge_history(settings.history.retention_days)
         .map_err(display)?;
     Ok(())
-}
-
-#[tauri::command]
-pub fn save_api_key(provider: String, api_key: String) -> Result<(), String> {
-    keychain::set(&provider, &api_key).map_err(display)
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ConnectionCheck {
-    status: String,
-    message: String,
-}
-#[tauri::command]
-pub async fn validate_api_key(
-    state: State<'_, AppState>,
-    provider: String,
-    api_key: Option<String>,
-    endpoint: Option<String>,
-    model: Option<String>,
-) -> Result<ConnectionCheck, String> {
-    let settings = state.store.settings().map_err(display)?;
-    let mut manifest = state
-        .store
-        .provider(&provider)
-        .map_err(display)?
-        .effective(&settings);
-    if let Some(endpoint) = endpoint {
-        let u = url::Url::parse(&endpoint).map_err(display)?;
-        if !matches!(u.scheme(), "http" | "https")
-            || !u.username().is_empty()
-            || u.password().is_some()
-        {
-            return Err("Enter an HTTP(S) server address without credentials.".into());
-        }
-        manifest.base_url = endpoint.trim_end_matches('/').into();
-    }
-    if manifest.protocol == "native" {
-        crate::transcribe::native::prepare(
-            state.store.model_dir(),
-            model.unwrap_or(settings.model),
-        )
-        .await
-        .map_err(display)?;
-        return Ok(ConnectionCheck {
-            status: "ready".into(),
-            message: "The local model is ready.".into(),
-        });
-    }
-    let key = api_key.or_else(|| keychain::get(&provider).ok().flatten());
-    if manifest.requires_api_key && key.as_deref().is_none_or(str::is_empty) {
-        return Err("Enter your API key first.".into());
-    }
-    let path = manifest.validation_path.as_deref().unwrap_or("/models");
-    if path.is_empty() {
-        return Ok(ConnectionCheck {
-            status: "saved".into(),
-            message: "Connection saved. Your first dictation will verify access.".into(),
-        });
-    }
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(8))
-        .build()
-        .map_err(display)?;
-    let service = crate::transcribe::HttpTranscriptionProvider::new(manifest.clone(), key);
-    let response = service
-        .check_request(client.get(format!("{}{}", manifest.base_url, path)))
-        .send()
-        .await
-        .map_err(|_| {
-            "Could not reach the service. Check your connection and server address.".to_owned()
-        })?;
-    if matches!(response.status().as_u16(), 401 | 403) {
-        return Err("API key rejected. Check the key and account permissions.".into());
-    }
-    if !response.status().is_success() {
-        return Err(format!(
-            "The service returned HTTP {}. Your first dictation can test a restricted key.",
-            response.status().as_u16()
-        ));
-    }
-    Ok(ConnectionCheck {
-        status: "authenticated".into(),
-        message: "Key accepted. The dictation test will check inference access and credits.".into(),
-    })
 }
 
 #[tauri::command]
@@ -338,71 +229,11 @@ pub fn local_hardware(state: State<'_, AppState>) -> LocalHardware {
 #[tauri::command]
 pub fn delete_local_model(state: State<'_, AppState>, id: String) -> Result<(), String> {
     let settings = state.store.settings().map_err(display)?;
-    if (settings.provider == "offline" && settings.model == id)
-        || (settings.realtime.enabled
-            && settings.realtime.provider == "offline"
-            && settings.realtime.model == id)
-    {
+    if settings.model == id || (settings.realtime.enabled && settings.realtime.model == id) {
         return Err("Choose another model before removing the active model.".into());
     }
     state.models.delete(&id).map_err(display)
 }
-#[tauri::command]
-pub async fn refresh_provider_catalog(
-    state: State<'_, AppState>,
-) -> Result<Vec<ProviderManifest>, String> {
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(8))
-        .build()
-        .map_err(display)?;
-    let response = client
-        .get("https://openrouter.ai/api/v1/models?output_modalities=transcription")
-        .send()
-        .await
-        .map_err(|_| {
-            "The catalogue is unavailable. Your saved models remain available.".to_owned()
-        })?;
-    if !response.status().is_success() {
-        return Err("The catalogue is unavailable. Try again later.".into());
-    }
-    let body: serde_json::Value = response.json().await.map_err(display)?;
-    let mut providers = state.store.providers().map_err(display)?;
-    if let Some(provider) = providers.iter_mut().find(|p| p.id == "openrouter") {
-        for item in body["data"]
-            .as_array()
-            .ok_or("The service returned an invalid catalogue.")?
-        {
-            let Some(id) = item["id"].as_str() else {
-                continue;
-            };
-            if id.len() > 180
-                || !id
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || "/.-_:".contains(c))
-            {
-                continue;
-            }
-            if !provider.models.iter().any(|m| m == id) {
-                provider.models.push(id.into());
-                provider.model_info.push(crate::store::ModelInfo {
-                    id: id.into(),
-                    name: item["name"].as_str().unwrap_or(id).into(),
-                    languages: Vec::new(),
-                    live: false,
-                    recommended: false,
-                });
-            }
-        }
-    }
-    if let Some(p) = providers.iter().find(|p| p.id == "openrouter") {
-        state
-            .store
-            .cache_catalogue(&p.model_info)
-            .map_err(display)?;
-    }
-    Ok(providers)
-}
-
 /// Opens a microphone purely to show its live signal level, so the user can confirm a device
 /// works before relying on it. Takes the device explicitly rather than reading saved settings:
 /// in Settings the microphone dropdown may have been changed but not saved yet, and the whole
@@ -449,18 +280,14 @@ pub fn check_hotkey(
 }
 
 #[tauri::command]
-pub fn start_recording(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    command_mode: bool,
-) -> Result<(), String> {
-    start(&app, &state, command_mode).map_err(|error| {
+pub fn start_recording(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    start(&app, &state).map_err(|error| {
         emit_error(&app, "microphone", &error.to_string());
         display(error)
     })
 }
 
-pub fn start(app: &AppHandle, state: &AppState, command_mode: bool) -> Result<()> {
+pub fn start(app: &AppHandle, state: &AppState) -> Result<()> {
     if state.paused.load(Ordering::SeqCst) {
         anyhow::bail!("Dictum is paused from the tray");
     }
@@ -477,27 +304,15 @@ pub fn start(app: &AppHandle, state: &AppState, command_mode: bool) -> Result<()
     let settings = state.store.settings()?;
     let target = focus::current();
     *state.target_app.lock().unwrap() = Some(target.clone());
-    state.command_mode.store(command_mode, Ordering::SeqCst);
     *state.realtime_final.lock().unwrap() = None;
     *state.realtime_done.lock().unwrap() = None;
     *state.realtime_live.lock().unwrap() = None;
-    // Live typing needs a shortcut mode that leaves no key held while the user speaks; in
-    // hold-to-talk the held Ctrl/Shift turn every character we type into a shortcut. There,
-    // fall back to previewing in the HUD and inserting once at the end (which also keeps AI
-    // formatting, unavailable on the live path).
-    let paste_polished = should_paste_polished(
-        command_mode,
-        settings.realtime.enabled,
-        &settings.realtime.provider,
-        &settings.provider,
-        settings.live_cleanup.enabled && settings.live_cleanup.paste_at_end,
-    );
+    let paste_polished = settings.live_cleanup.enabled && settings.live_cleanup.paste_at_end;
     state
         .paste_polished_at_end
         .store(paste_polished, Ordering::SeqCst);
     // Batch Whisper has no live stream: nothing is typed until the polished text is inserted.
-    let live_typing = !command_mode
-        && settings.realtime.enabled
+    let live_typing = settings.realtime.enabled
         && settings.hotkey.mode != "hold"
         && (!paste_polished || settings.live_cleanup.inline_draft);
     state
@@ -508,29 +323,11 @@ pub fn start(app: &AppHandle, state: &AppState, command_mode: bool) -> Result<()
         let (tx, rx) = tokio::sync::mpsc::channel(128);
         let (done_tx, done_rx) = tokio::sync::oneshot::channel();
         *state.realtime_done.lock().unwrap() = Some(done_rx);
-        let provider = settings.realtime.provider.clone();
-        let endpoint = state
-            .store
-            .provider(&provider)?
-            .effective(&settings)
-            .base_url;
-        let key = keychain::get(&provider)?;
         let model = settings.realtime.model.clone();
         let realtime_app = app.clone();
         let cancellation = state.operation.lock().unwrap().clone();
         tauri::async_runtime::spawn(async move {
-            run_realtime(
-                realtime_app,
-                provider,
-                endpoint,
-                model,
-                key,
-                rx,
-                done_tx,
-                epoch,
-                cancellation,
-            )
-            .await;
+            run_realtime(realtime_app, model, rx, done_tx, epoch, cancellation).await;
         });
         Some(tx)
     } else {
@@ -708,29 +505,16 @@ async fn process_capture(
         .unwrap_or_else(focus::current);
     let entries = vocabulary::repo::list(&state.store)?;
     let dictionary = enabled_terms(&entries);
-    let manifest = state
-        .store
-        .provider(&settings.provider)?
-        .effective(&settings);
-    let api_key = keychain::get(&settings.provider)?;
-    let provider = create_provider(
-        manifest.clone(),
-        api_key.clone(),
-        None,
-        state.store.model_dir(),
-    );
+    let provider = NativeProvider::new(state.store.model_dir());
     let options = TranscribeOpts {
         model: settings.model.clone(),
         language: (settings.language != "auto").then(|| settings.language.clone()),
         biasing: dictionary.clone(),
-        zero_retention: settings.zero_retention,
         cancellation: cancellation.clone(),
         intonation_questions: settings.realtime.intonation_questions,
     };
     if settings.realtime.enabled {
-        // Wait for the realtime session to signal it's done (final transcript, error, or
-        // exhausted reconnects) rather than a fixed guess. Bounded so a hung connection
-        // can't stall the dictation indefinitely - it just falls back to batch transcription.
+        // Bound the wait for the native final event before falling back to local batch.
         let done_rx = state.realtime_done.lock().unwrap().take();
         if let Some(done_rx) = done_rx {
             let _ = tokio::time::timeout(Duration::from_secs(15), done_rx).await;
@@ -743,18 +527,11 @@ async fn process_capture(
         .take()
         .filter(|_| capture.realtime_complete);
     let mut raw_parts = Vec::new();
-    let mut cost = 0.0;
-    let mut cost_known = true;
     let mut segments = Vec::new();
     let mut history_model = settings.model.clone();
     if let Some(text) = realtime_text.filter(|text| !text.trim().is_empty()) {
         raw_parts.push(text);
         history_model = settings.realtime.model.clone();
-        cost_known = state
-            .store
-            .provider(&settings.realtime.provider)?
-            .effective(&settings)
-            .on_device();
     }
     let used_realtime = !raw_parts.is_empty();
     if paste_polished {
@@ -765,86 +542,13 @@ async fn process_capture(
     } else {
         &[]
     };
-    if !chunks.is_empty() {
-        anyhow::ensure!(state.store.allows_batch_after_live(&settings)?, "Local live transcription failed. Cloud backup is disabled; choose a local batch model or explicitly allow cloud backup in Settings.");
-        if manifest.requires_api_key && api_key.is_none() {
-            anyhow::bail!(TranscribeError::InvalidKey);
-        }
-    }
-    // Transcribe every part concurrently instead of awaiting them one at a time - a long
-    // dictation with several parts no longer takes N times as long as a single request.
-    // The "part X of Y" progress wording is intentionally gone: the caller already shows
-    // "Turning speech into text" once, and the user shouldn't need to know internally that
-    // their recording was split at all.
-    let concurrency = std::sync::Arc::new(tokio::sync::Semaphore::new(if manifest.on_device() {
-        1
-    } else {
-        3
-    }));
-    let outcomes = futures_util::future::join_all(chunks.iter().map(|chunk| {
-        let options = &options;
-        let cancellation = &cancellation;
-        let provider = provider.as_ref();
-        let state = &state;
-        let settings = &settings;
-        let concurrency = concurrency.clone();
-        async move {
-            let _permit = tokio::select! { _ = cancellation.cancelled() => return Err(anyhow::Error::new(TranscribeError::Cancelled)), permit = concurrency.acquire_owned() => permit? };
-            let primary = tokio::select! { _ = cancellation.cancelled() => return Err(TranscribeError::Cancelled.into()), result = provider.transcribe(chunk, options) => result };
-            match primary {
-                Ok(value) => Ok((value, settings.model.clone(), settings.provider.clone())),
-                Err(primary_error) => {
-                    if let Some(fallback_id) = &settings.fallback_provider {
-                        let fallback_manifest = state.store.provider(fallback_id)?.effective(settings);
-                        let fallback_key = keychain::get(fallback_id)?;
-                        if fallback_manifest.requires_api_key && fallback_key.is_none() {
-                            return Err(anyhow::Error::new(primary_error)
-                                .context("transcription part failed"));
-                        }
-                        let fallback_model = settings.provider_models.get(fallback_id).or_else(|| fallback_manifest
-                            .models
-                            .iter()
-                            .find(|model| *model == &settings.model))
-                            .or_else(|| fallback_manifest.models.first())
-                            .context("fallback provider has no model")?
-                            .clone();
-                        let fallback = create_provider(
-                            fallback_manifest,
-                            fallback_key,
-                            None,
-                            state.store.model_dir(),
-                        );
-                        let mut fallback_options = options.clone();
-                        fallback_options.model = fallback_model.clone();
-                        let transcript = tokio::select! { _ = cancellation.cancelled() => return Err(TranscribeError::Cancelled.into()), result = fallback.transcribe(chunk, &fallback_options) => result };
-                        let transcript = transcript.map_err(|_| {
-                            anyhow::Error::new(primary_error)
-                                .context("transcription part failed")
-                        })?;
-                        emit(
-                            app,
-                            DictationEvent {
-                                phase: "transcribing",
-                                level: None,
-                                message: Some("Switched to your backup provider"),
-                                text: None,
-                                error_code: None,
-                            },
-                        );
-                        Ok((transcript, fallback_model, fallback_id.clone()))
-                    } else {
-                        Err(anyhow::Error::new(primary_error).context("transcription part failed"))
-                    }
-                }
-            }
-        }
-    }))
-    .await;
+    // Native inference is serialized. Keep recording parts in order and stop on cancellation.
     let mut offset = 0.0;
-    for (outcome, chunk) in outcomes.into_iter().zip(chunks.iter()) {
-        let (transcript, billed_model, _billed_provider) = outcome?;
-        cost_known &= transcript.cost_usd.is_some();
-        cost += transcript.cost_usd.unwrap_or(0.0);
+    for chunk in chunks {
+        let transcript = tokio::select! {
+            _ = cancellation.cancelled() => return Err(TranscribeError::Cancelled.into()),
+            result = provider.transcribe(chunk, &options) => result.context("transcription part failed")?,
+        };
         segments.extend(transcript.segments.into_iter().map(|mut segment| {
             if let Some(object) = segment.as_object_mut() {
                 object.insert("chunkOffsetSeconds".into(), serde_json::json!(offset));
@@ -853,11 +557,9 @@ async fn process_capture(
         }));
         offset += chunk.duration_ms as f64 / 1000.0;
         raw_parts.push(transcript.text);
-        history_model = billed_model;
     }
     let (raw, fixed) = correct_transcript(&raw_parts, &entries);
     let keep_inserted = |text: &str| -> Result<()> {
-        *state.last_inserted.lock().unwrap() = Some(text.to_owned());
         if settings.history.enabled {
             state.store.history_details(&HistoryItem {
                 id: 0,
@@ -865,8 +567,8 @@ async fn process_capture(
                 raw_text: Some(raw.clone()),
                 app_bundle: Some(target.name.clone()),
                 audio_ms: capture.duration_ms as i64,
-                cost_usd: cost,
-                cost_known,
+                cost_usd: 0.0,
+                cost_known: true,
                 segments: segments.clone(),
                 model: history_model.clone(),
                 created_at: 0,
@@ -972,17 +674,14 @@ async fn process_capture(
     let live_typed = state.realtime_live.lock().unwrap().take();
     match (&live_typed, used_realtime) {
         // Realtime already typed a draft at the cursor. Apply the final correction once.
-        // Legacy AI formatting and snippets are unavailable on this path.
+        // Snippets are only expanded on the batch insertion path.
         (Some(live), true) => {
             let text = fixed.text.clone();
             if live != &text {
                 inject::live_update(live, &text)?;
             }
             keep_inserted(&text)?;
-            if settings.live_cleanup.enabled
-                && settings.realtime.enabled
-                && settings.realtime.provider == "offline"
-            {
+            if settings.live_cleanup.enabled && settings.realtime.enabled {
                 spawn_live_cleanup(
                     app,
                     cleanup_ticket,
@@ -1002,132 +701,22 @@ async fn process_capture(
         }
         _ => {}
     }
-    let snippets: Vec<_> = state
-        .store
-        .snippets()?
-        .into_iter()
-        .map(|s| (s.trigger, s.expansion))
-        .collect();
-    let (expanded, snippet_fired) = format::expand_snippets(&fixed.text, &snippets);
-    // When a snippet fires and verbatim insertion is enabled, insert the expansion exactly as
-    // configured — skip AI formatting so it can't reword an email, signature, or code block.
-    let skip_formatting = snippet_fired && settings.snippets_verbatim;
-    let formatter = settings
-        .formatting
-        .provider
-        .as_deref()
-        .unwrap_or(&settings.provider);
-    let format_manifest = state.store.provider(formatter)?.effective(&settings);
-    let format_key = keychain::get(formatter)?;
-    let command_mode = state.command_mode.swap(false, Ordering::SeqCst);
-    anyhow::ensure!(
-        !command_mode || format_manifest.protocol != "native",
-        "Choose an AI clean-up service in Settings before using voice commands."
-    );
-    let mut replace_previous = None;
-    let final_text = if command_mode {
-        let assistant = expanded.to_lowercase().starts_with("ask dictum")
-            || expanded.to_lowercase().starts_with("answer ");
-        let previous = if assistant {
-            None
-        } else {
-            Some(
-                state
-                    .last_inserted
-                    .lock()
-                    .unwrap()
-                    .clone()
-                    .context("there is no previous dictation to transform")?,
-            )
-        };
-        replace_previous = previous.clone();
-        emit(
-            app,
-            DictationEvent {
-                phase: "formatting",
-                level: None,
-                message: Some(if assistant {
-                    "Answering your question"
-                } else {
-                    "Applying voice command"
-                }),
-                text: None,
-                error_code: None,
-            },
-        );
-        let intent = if assistant {
-            FormatIntent::Assistant
-        } else {
-            FormatIntent::Command {
-                instruction: &expanded,
-                previous: previous.as_deref().expect("previous text was checked"),
-            }
-        };
-        let formatter_input = if assistant {
-            format::assistant_query(&expanded)
-        } else {
-            &expanded
-        };
-        tokio::select! { _ = cancellation.cancelled() => return Err(TranscribeError::Cancelled.into()), result = format::format_text(
-            formatter_input,
-            &target.context,
-            &dictionary,
-            &settings.formatting,
-            FormatProvider { manifest: &format_manifest, api_key: format_key.as_deref(), zero_retention: settings.zero_retention },
-            intent,
-        ) => result? }
-    } else if settings.formatting.enabled
-        && !skip_formatting
-        && format_manifest.protocol != "native"
-    {
-        emit(
-            app,
-            DictationEvent {
-                phase: "formatting",
-                level: None,
-                message: Some("Polishing your words"),
-                text: None,
-                error_code: None,
-            },
-        );
-        tokio::select! { _ = cancellation.cancelled() => return Err(TranscribeError::Cancelled.into()), result = format::format_text(
-            &expanded,
-            &target.context,
-            &dictionary,
-            &settings.formatting,
-            FormatProvider { manifest: &format_manifest, api_key: format_key.as_deref(), zero_retention: settings.zero_retention },
-            FormatIntent::Dictation,
-        ) => result.unwrap_or(expanded.clone()) }
-    } else {
-        expanded
-    };
+    let final_text = batch_text(&state.store, &fixed.text)?;
     if cancellation.is_cancelled() {
         return Err(TranscribeError::Cancelled.into());
     }
-    if let Some(previous) = replace_previous {
-        inject::replace_previous(&final_text, &previous, &settings.injection)?;
-    } else {
-        inject::inject(&final_text, &settings.injection)?;
-    }
+    inject::inject(&final_text, &settings.injection)?;
     keep_inserted(&final_text)?;
     Ok(LastDictation::new(raw, fixed, final_text, false, true))
 }
 
-/// The local Ollama polish runs for on-device dictation only: live (realtime provider "offline")
-/// or batch (realtime off, local batch provider "offline"). Never for cloud providers.
-fn should_paste_polished(
-    command_mode: bool,
-    realtime_enabled: bool,
-    realtime_provider: &str,
-    batch_provider: &str,
-    cleanup_at_end: bool,
-) -> bool {
-    let local = if realtime_enabled {
-        realtime_provider == "offline"
-    } else {
-        batch_provider == "offline"
-    };
-    !command_mode && local && cleanup_at_end
+fn batch_text(store: &Store, corrected: &str) -> Result<String> {
+    let snippets: Vec<_> = store
+        .snippets()?
+        .into_iter()
+        .map(|s| (s.trigger, s.expansion))
+        .collect();
+    Ok(format::expand_snippets(corrected, &snippets).0)
 }
 
 fn enabled_terms(entries: &[vocabulary::Entry]) -> Vec<String> {
@@ -1156,9 +745,7 @@ fn combine_transcript_parts(parts: &[String]) -> String {
         .join(" ")
 }
 
-const REALTIME_MAX_ATTEMPTS: u8 = 3;
-// The HUD is a small, fixed-size window; keep a server error readable within it instead of
-// letting a long validation-error payload overflow past its bounds.
+// The HUD is a small, fixed-size window; keep engine errors readable within it.
 const REALTIME_ERROR_PREVIEW_CHARS: usize = 150;
 
 fn append_realtime_text(state: &AppState, transcript: &str) {
@@ -1199,25 +786,17 @@ fn truncate_reason(reason: &str) -> String {
     }
 }
 
-/// Streams microphone audio to a realtime transcription session and relays partial/final
-/// text back to the UI. Unlike the original version, failures are never silent: a failed
-/// or dropped connection surfaces a short notice (via the "listening" phase's `message`)
-/// instead of quietly falling back to batch transcription with no explanation. A mid-stream
-/// drop is retried a bounded number of times, carrying the transcript accumulated so far
-/// forward as a prefix so a reconnect doesn't lose what was already recognized.
-#[allow(clippy::too_many_arguments)]
+/// Streams microphone audio to the native engine and relays partial/final text.
 async fn run_realtime(
     app: AppHandle,
-    provider: String,
-    endpoint: String,
     model: String,
-    key: Option<String>,
     mut audio_rx: tokio::sync::mpsc::Receiver<Vec<i16>>,
     done: tokio::sync::oneshot::Sender<()>,
     epoch: u64,
     cancellation: CancellationToken,
 ) {
-    use crate::transcribe::realtime::{RealtimeDialect, RealtimeEvent, RealtimeSession};
+    use crate::transcribe::realtime::{RealtimeEvent, RealtimeSession};
+
     // This session may only touch shared state or the user's document while it is still the
     // current dictation and hasn't been cancelled - otherwise a late delta could type into a
     // newer dictation, or re-insert text that Escape just removed.
@@ -1229,144 +808,63 @@ async fn run_realtime(
                 .load(Ordering::SeqCst)
                 == epoch
     };
-    let dialect = RealtimeDialect::for_provider(&provider);
-    let incremental = matches!(
-        dialect,
-        RealtimeDialect::Mistral | RealtimeDialect::OpenAiCompatible
-    );
     let initial_settings = app.state::<AppState>().store.settings().unwrap_or_default();
     let options = TranscribeOpts {
-        model: model.clone(),
+        model,
         language: (initial_settings.language != "auto").then_some(initial_settings.language),
         biasing: vocabulary::repo::list(&app.state::<AppState>().store)
             .map(|entries| enabled_terms(&entries))
             .unwrap_or_default(),
-        zero_retention: initial_settings.zero_retention,
         cancellation: cancellation.clone(),
         intonation_questions: initial_settings.realtime.intonation_questions,
     };
     let model_dir = app.state::<AppState>().store.model_dir();
-    let mut transcript = String::new();
     let mut finished = false;
-    let mut attempt = 0u8;
-    loop {
-        let session = match RealtimeSession::connect_extended(
-            &endpoint,
-            &model,
-            key.as_deref(),
-            dialect,
-            &options,
-            &model_dir,
-        )
-        .await
-        {
-            Ok(session) => session,
-            Err(_) => {
-                let notice = if attempt == 0 {
-                    "Realtime unavailable — recording normally"
-                } else {
-                    "Realtime connection lost — recording normally"
-                };
-                emit(
-                    &app,
-                    DictationEvent {
-                        phase: "listening",
-                        level: None,
-                        message: Some(notice),
-                        text: None,
-                        error_code: None,
+    let error = match RealtimeSession::native(&options, &model_dir) {
+        Ok(session) => {
+            let tx = session.sender();
+            let mut events = session.events;
+            loop {
+                tokio::select! {
+                    _ = cancellation.cancelled() => return,
+                    audio = audio_rx.recv(), if !finished => match audio {
+                        Some(samples) => { let _ = tx.send(samples).await; }
+                        None => { let _ = tx.send(Vec::new()).await; finished = true; }
                     },
-                );
-                break;
-            }
-        };
-        attempt += 1;
-        let tx = session.sender();
-        let mut events = session.events;
-        let prefix = transcript.clone();
-        let mut last_error: Option<String> = None;
-        loop {
-            tokio::select! {
-                audio = audio_rx.recv(), if !finished => match audio {
-                    Some(samples) => { let _ = tx.send(samples).await; }
-                    None => { let _ = tx.send(Vec::new()).await; finished = true; }
-                },
-                event = events.recv() => match event {
-                    Some(RealtimeEvent::Partial(text)) => {
-                        transcript = format!("{prefix}{text}");
-                        if !owns_dictation(&app) { return; }
-                        // Type the live transcript straight into the focused app when the
-                        // shortcut mode allows it; otherwise just preview it in the HUD. Only
-                        // ever *appends*: if the new transcript isn't a pure extension of
-                        // what's on screen (Voxtral revising a word), leave it be rather than
-                        // risk a Backspace-based fixup racing the target app.
-                        let state = app.state::<AppState>();
-                        if state.realtime_live_typing.load(Ordering::SeqCst) {
-                            append_realtime_text(&state, &transcript);
-                        }
-                        if !state.command_mode.load(Ordering::SeqCst) {
-                            emit(&app, DictationEvent { phase: "listening", level: None, message: None, text: Some(&transcript), error_code: None });
-                        }
-                    }
-                    Some(RealtimeEvent::Committed(text)) => {
-                        transcript = format!("{prefix}{text}");
+                    event = events.recv() => {
                         if !owns_dictation(&app) { return; }
                         let state = app.state::<AppState>();
-                        if state.realtime_live_typing.load(Ordering::SeqCst) {
-                            append_realtime_text(&state, &transcript);
-                        }
-                        if !state.command_mode.load(Ordering::SeqCst) {
-                            emit(&app, DictationEvent { phase: "listening", level: None, message: None, text: Some(&transcript), error_code: None });
+                        match event {
+                            Some(RealtimeEvent::Partial(text) | RealtimeEvent::Committed(text)) => {
+                                if state.realtime_live_typing.load(Ordering::SeqCst) {
+                                    append_realtime_text(&state, &text);
+                                }
+                                emit(&app, DictationEvent { phase: "listening", level: None, message: None, text: Some(&text), error_code: None });
+                            }
+                            Some(RealtimeEvent::Final(text)) => {
+                                if state.realtime_live_typing.load(Ordering::SeqCst) {
+                                    append_realtime_text(&state, &text);
+                                }
+                                *state.realtime_final.lock().unwrap() = Some(text);
+                                let _ = done.send(());
+                                return;
+                            }
+                            Some(RealtimeEvent::Error(reason)) => break Some(reason),
+                            None => break None,
                         }
                     }
-                    Some(RealtimeEvent::Final(text)) => {
-                        transcript = format!("{prefix}{text}");
-                        if !owns_dictation(&app) { return; }
-                        // Same append-only rule as partials - never a backspace-based fixup in
-                        // the live path. Since Voxtral's deltas are incremental (monotonic),
-                        // the final text is just the last append, so this types the remaining
-                        // suffix and nothing is ever deleted mid-stream.
-                        let state = app.state::<AppState>();
-                        if state.realtime_live_typing.load(Ordering::SeqCst) {
-                            append_realtime_text(&state, &transcript);
-                        }
-                        *state.realtime_final.lock().unwrap() = Some(transcript);
-                        let _ = done.send(());
-                        return;
-                    }
-                    Some(RealtimeEvent::Error(reason)) => { last_error = Some(reason); break; }
-                    None => break,
                 }
             }
         }
-        if finished || !incremental || attempt >= REALTIME_MAX_ATTEMPTS {
-            if !finished {
-                let notice = match &last_error {
-                    Some(reason) => format!(
-                        "Realtime connection lost ({}) — recording normally",
-                        truncate_reason(reason)
-                    ),
-                    None => "Realtime connection lost — recording normally".to_string(),
-                };
-                emit(
-                    &app,
-                    DictationEvent {
-                        phase: "listening",
-                        level: None,
-                        message: Some(&notice),
-                        text: None,
-                        error_code: None,
-                    },
-                );
-            }
-            break;
-        }
-        let notice = match &last_error {
+        Err(error) => Some(error.to_string()),
+    };
+    if !finished && owns_dictation(&app) {
+        let notice = match error {
             Some(reason) => format!(
-                "Realtime connection lost ({}) — reconnecting…",
-                truncate_reason(reason)
+                "Live transcription stopped ({}) — recording normally",
+                truncate_reason(&reason)
             ),
-            None => "Realtime connection lost — reconnecting…".to_string(),
+            None => "Live transcription stopped — recording normally".into(),
         };
         emit(
             &app,
@@ -1378,7 +876,6 @@ async fn run_realtime(
                 error_code: None,
             },
         );
-        tokio::time::sleep(Duration::from_millis(300)).await;
     }
     let _ = done.send(());
 }
@@ -1393,7 +890,6 @@ pub fn cancel(app: &AppHandle, state: &AppState) {
     state.audio.cancel();
     state.operation.lock().unwrap().cancel();
     state.busy.store(false, Ordering::SeqCst);
-    state.command_mode.store(false, Ordering::SeqCst);
     let previous = state.realtime_live.lock().unwrap().take();
     if let Some(live) = previous.filter(|_| !state.paste_polished_at_end.load(Ordering::SeqCst)) {
         // Realtime may have already typed the in-progress transcript at the cursor; cancelling
@@ -1520,11 +1016,6 @@ pub fn save_snippet(
 pub fn remove_snippet(state: State<'_, AppState>, id: i64) -> Result<(), String> {
     state.store.remove_snippet(id).map_err(display)
 }
-#[tauri::command]
-pub fn save_provider(state: State<'_, AppState>, manifest: ProviderManifest) -> Result<(), String> {
-    state.store.save_provider(&manifest).map_err(display)
-}
-
 #[tauri::command]
 pub async fn run_sync(
     state: State<'_, AppState>,
@@ -1707,15 +1198,6 @@ fn display(error: impl std::fmt::Display) -> String {
 /// Shows only the last four characters of a stored key - enough to recognise which key is
 /// saved, not enough to reconstruct it. Very short values are masked completely rather than
 /// leaking most of themselves.
-fn mask_api_key(key: &str) -> String {
-    const VISIBLE: usize = 4;
-    let count = key.chars().count();
-    if count <= VISIBLE * 2 {
-        return "••••••••".into();
-    }
-    let tail: String = key.chars().skip(count - VISIBLE).collect();
-    format!("••••••••{tail}")
-}
 fn normalize_word(word: &str) -> String {
     word.trim_matches(|c: char| !c.is_alphanumeric() && c != '-' && c != '_')
         .to_string()
@@ -1816,32 +1298,6 @@ fn correction_terms(original: &str, corrected: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::should_paste_polished;
-
-    #[test]
-    fn polish_covers_local_live_and_local_batch_only() {
-        // live local, batch local
-        assert!(should_paste_polished(
-            false, true, "offline", "openai", true
-        ));
-        assert!(should_paste_polished(
-            false, false, "offline", "offline", true
-        ));
-        // cloud batch / cloud live, command mode, polish off
-        assert!(!should_paste_polished(
-            false, false, "offline", "openai", true
-        ));
-        assert!(!should_paste_polished(
-            false, true, "deepgram", "offline", true
-        ));
-        assert!(!should_paste_polished(
-            true, false, "offline", "offline", true
-        ));
-        assert!(!should_paste_polished(
-            false, false, "offline", "offline", false
-        ));
-    }
-
     #[test]
     fn indicator_stays_near_the_anchor_inside_the_monitor_work_area() {
         use windows::Win32::Foundation::RECT;
@@ -1875,32 +1331,6 @@ mod tests {
     }
 
     use super::*;
-
-    #[test]
-    fn local_transcription_has_no_inference_cost() {
-        assert!(crate::store::builtin_providers()
-            .iter()
-            .find(|p| p.id == "offline")
-            .unwrap()
-            .on_device());
-    }
-
-    #[test]
-    fn hosted_cost_is_unknown_without_provider_receipt() {
-        assert!(!crate::store::builtin_providers()
-            .iter()
-            .find(|p| p.id == "openrouter")
-            .unwrap()
-            .on_device());
-    }
-
-    #[test]
-    fn masked_keys_reveal_only_the_last_four_characters() {
-        assert_eq!(mask_api_key("sk-or-v1-abcdef123456"), "••••••••3456");
-        // Anything short enough that four characters would give most of it away is fully masked.
-        assert_eq!(mask_api_key("abcd1234"), "••••••••");
-        assert_eq!(mask_api_key(""), "••••••••");
-    }
 
     #[test]
     fn learns_new_terms_from_a_user_correction() {
@@ -1951,6 +1381,15 @@ mod tests {
         assert_eq!(fixed, preview(&store, &raw).unwrap());
         assert_eq!(fixed.text, "abre Claude Code ahora");
         assert_eq!(fixed.applied.len(), 1);
+        assert_eq!(
+            batch_text(&store, &fixed.text).unwrap(),
+            "abre Claude Code ahora"
+        );
+        store.save_snippet(None, "ahora", "cuando termine").unwrap();
+        assert_eq!(
+            batch_text(&store, &fixed.text).unwrap(),
+            "abre Claude Code cuando termine"
+        );
         let cleanup = format::polish_live_cleanup(
             &fixed.text,
             "Abre cloud code ahora.",

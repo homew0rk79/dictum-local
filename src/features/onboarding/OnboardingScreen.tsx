@@ -91,8 +91,7 @@ export function OnboardingScreen({ initial, devices, onComplete }: {
         onSelect={id => void run(async () => {
           const selected = await api.select(id);
           setSettings({ ...selected, uiLanguage: settings.uiLanguage, microphoneId: settings.microphoneId,
-            fallbackProvider: null, realtime: { ...selected.realtime, enabled: false },
-            formatting: { ...selected.formatting, enabled: false } });
+            realtime: { ...selected.realtime, enabled: false } });
           setStep(2);
         })} />}
       {step === 2 && <OllamaSection model={settings.liveCleanup.model} renderChoice={ready =>

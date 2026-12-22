@@ -32,18 +32,13 @@ fn persist_selection(store: &Store, models: &ModelManager, id: &str) -> Result<A
         .context("Choose an installed model from the local catalogue.")?;
     let mut settings = store.settings()?;
     if status.model.live {
-        settings.realtime.provider = "offline".into();
         settings.realtime.model = id.into();
         settings.realtime.enabled = true;
         if settings.hotkey.mode == "hold" {
             settings.hotkey.mode = "toggle".into();
         }
     } else {
-        settings.provider = "offline".into();
         settings.model = id.into();
-        if settings.fallback_provider.as_deref() == Some("offline") {
-            settings.fallback_provider = None;
-        }
     }
     store.save_settings(&settings)?;
     Ok(settings)
@@ -75,9 +70,7 @@ mod tests {
             persist_selection(&store, &models, id).unwrap();
         }
         let saved = store.settings().unwrap();
-        assert_eq!(saved.provider, "offline");
         assert_eq!(saved.model, "whisper-base");
-        assert_eq!(saved.realtime.provider, "offline");
         assert_eq!(saved.realtime.model, "nemotron-streaming");
         assert!(saved.realtime.enabled && saved.onboarding_complete);
         assert_eq!(saved.hotkey.mode, "toggle");

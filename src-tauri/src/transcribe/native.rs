@@ -1,8 +1,7 @@
 //! Managed, in-process local inference. No terminal, service, or audio files are needed.
-use super::{prosody, TranscribeError, TranscribeOpts, Transcript, TranscriptionProvider};
+use super::{prosody, TranscribeError, TranscribeOpts, Transcript};
 use crate::audio::AudioChunk;
 use anyhow::{bail, Context, Result};
-use async_trait::async_trait;
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -712,10 +711,8 @@ impl NativeProvider {
     pub fn new(root: PathBuf) -> Self {
         Self { root }
     }
-}
-#[async_trait]
-impl TranscriptionProvider for NativeProvider {
-    async fn transcribe(
+
+    pub async fn transcribe(
         &self,
         audio: &AudioChunk,
         opts: &TranscribeOpts,
@@ -744,12 +741,6 @@ impl TranscriptionProvider for NativeProvider {
             }
         }
     }
-    fn id(&self) -> &str {
-        "offline"
-    }
-    fn supports_realtime(&self) -> bool {
-        true
-    }
 }
 pub async fn prepare(root: PathBuf, id: String) -> Result<()> {
     let m = model(&id)?;
@@ -765,7 +756,6 @@ pub async fn prepare(root: PathBuf, id: String) -> Result<()> {
             model: id,
             language: None,
             biasing: Vec::new(),
-            zero_retention: true,
             cancellation: CancellationToken::new(),
             intonation_questions: false,
         },

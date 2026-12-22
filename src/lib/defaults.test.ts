@@ -2,15 +2,13 @@ import { describe, expect, it } from "vitest";
 import { defaultSettings } from "./defaults";
 
 describe("privacy-preserving defaults", () => {
-  it("never stores audio and requests zero retention", () => {
+  it("never stores audio", () => {
     expect(defaultSettings.history.storeAudio).toBe(false);
-    expect(defaultSettings.zeroRetention).toBe(true);
   });
 
-  it("defaults to local transcription without a hosted formatter", () => {
-    expect(defaultSettings.provider).toBe("offline");
+  it("defaults to the local batch and Live models", () => {
     expect(defaultSettings.model).toBe("whisper-base");
-    expect(defaultSettings.formatting.enabled).toBe(false);
+    expect(defaultSettings.realtime.model).toBe("nemotron-streaming");
   });
 
 });

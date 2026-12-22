@@ -208,8 +208,10 @@ class Sandbox:
         shutil.rmtree(self.root, ignore_errors=True)  # ya sin junction: seguro
 
 
-def run_cli(cli, sandbox, wav, language, model="nemotron-streaming"):
-    args = [str(cli), "transcribe", "--provider", "offline", "--model", model]
+def run_cli(cli, sandbox, wav, language, model="nemotron-streaming", legacy_provider=False):
+    args = [str(cli), "transcribe", "--model", model]
+    if legacy_provider:
+        args += ["--provider", "offline"]
     if language and language != "auto":
         args += ["--language", language]
     args.append(str(wav))
@@ -363,6 +365,8 @@ def main():
     cli = Path(a.cli) if a.cli else (NEW_CLI if NEW_CLI.exists() else OLD_CLI)
     if not cli.exists():
         raise SystemExit(f"No existe el CLI: {cli}")
+    help_output = subprocess.run([str(cli), "transcribe", "--help"], capture_output=True, timeout=10, check=True)
+    legacy_provider = b"--provider" in help_output.stdout
     phrases = load_phrases(a.phrases)
     audio = Path(a.audio_dir)
     wavs = sorted(audio.glob("*.wav"))
@@ -387,7 +391,7 @@ def main():
                 if not ph:
                     print(f"[omitido] {w.name}: id '{key}' no esta en las frases", file=sys.stderr)
                     continue
-                asr, err, ms, rc = run_cli(cli, sb, w, lang, a.model)
+                asr, err, ms, rc = run_cli(cli, sb, w, lang, a.model, legacy_provider=legacy_provider)
                 ref_t, hyp_t = normalize(ph["text"], not a.keep_accents), normalize(asr, not a.keep_accents)
                 fl, ll = word_lost(ref_t, hyp_t)
                 row = {

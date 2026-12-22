@@ -96,3 +96,16 @@ Pasaron `npm test`, `npx tsc --noEmit` y `git diff --check`. El tema persiste en
 | Extra · Inicio con Windows | 121 Rust | Faltaba el selector del comando | El iniciador portátil se registra de forma literal | Variable ausente o vacía conserva el ejecutable entre comillas y `--hidden` | 126 Rust aprobadas |
 
 La migración guarda v2 en SQLite y conserva `config.json` como respaldo. Pasa francés a `auto` según la especificación, retira el proveedor de respaldo para transcripción y conserva la inferencia de verificación de las versiones que omitían `setupVerified`. Pasaron `npx tsc --noEmit` y `git diff --check`. Las pruebas de inicio con Windows ejecutan el selector puro.
+
+## d1 · `chore/remove-cloud-stt`
+
+Parte 9/11 con `size:exception`. Se adelantó desde d2 el retiro del formateador alojado y el modo comando porque ambos dependían del catálogo y el keychain. La CLI pasó a los motores nativos en el mismo cambio. El evaluador detecta si un ejecutable antiguo requiere `--provider offline`.
+
+| Tarea | RED | GREEN | REFACTOR |
+| --- | --- | --- | --- |
+| d1.1 STT y Live nativos | La fixture seguía exponiendo ajustes de nube. La prueba de red de la CLI se ejecutó después del retiro | La CLI ignora el endpoint heredado. La sesión Nemotron y las pruebas de prosodia compilan y pasan sus comprobaciones automáticas | Una sesión nativa con parciales, final y recuperación por batch local |
+| d1.2 Ajustes e IPC | La fixture conservaba `formatting` tras la lectura | Los ajustes v1 y v2 conservan el onboarding, el atajo de dictado y los modelos locales. Se conservan los archivos de proveedor del usuario | Se ignoran las claves retiradas mediante deserialización |
+| d1.3 Formato y modo comando | La prueba de batch falló al faltar `batch_text` | Batch inserta texto corregido y expande snippets. Se mantienen el final de Live y el pulido de Ollama | Batch usa la misma corrección que Live y Ollama |
+| d1.4 CLI y dependencias | La prueba anterior esperaba tráfico HTTP para transcribir | La CLI rechaza `--endpoint` y exige un modelo local | Se retiraron `async-trait`, `crc32fast`, `hmac`, `keyring`, `tokio-tungstenite` y `reqwest/multipart` |
+
+Pasaron 99 pruebas de Rust y 2 de integración de la CLI, 36 pruebas de frontend, `npx tsc --noEmit` y `git diff --check`. En Windows se seleccionó `rc.exe` para los recursos Tauri al ejecutar el script portátil. La prueba de inferencia con audio real compiló y quedó omitida porque requiere los modelos fijados y un WAV. Sync, historial y snippets siguen en d2. No se tocó el runtime diario ni el almacén de credenciales de Windows.
