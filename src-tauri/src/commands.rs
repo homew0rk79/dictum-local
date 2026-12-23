@@ -563,7 +563,7 @@ async fn process_capture(
             _ = cleanup_ticket.cancellation.cancelled() => return Err(TranscribeError::Cancelled.into()),
             result = live_cleanup::clean(&settings.live_cleanup.model, &fixed.text, &dictionary) => result,
         };
-        // If polish fails, add capitals and punctuation to the corrected transcript.
+        // If Ollama is unavailable, use deterministic formatting on the corrected transcript.
         let (cleanup, failure) = match result {
             Ok(cleanup) => (cleanup, None),
             Err(error) => (
@@ -1312,7 +1312,7 @@ mod tests {
             &enabled_terms(&entries),
         );
         assert_eq!(cleanup.reason, Some("protected"));
-        assert_eq!(cleanup.text, "Abre Claude Code ahora.");
+        assert_eq!(cleanup.text, fixed.text);
         assert!(!cleanup.polished());
         repo::toggle(&store, entry.id, false).unwrap();
         assert_eq!(preview(&store, &raw).unwrap().text, raw);

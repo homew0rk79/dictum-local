@@ -1019,18 +1019,21 @@ pub(crate) fn finalize_without_model(raw: &str, dictionary: &[String]) -> LiveCl
     }
 }
 
-/// Validate the model output sentence by sentence. Every raw unit takes the model's wording when
-/// it passes the usual rules on its own span of the output, and falls back to its raw words
-/// (with deterministic punctuation) otherwise. When no unit passes, the result is the
-/// deterministic finalization of the raw text.
+fn reject_dictation(raw: &str, units_total: usize, rejected: Reject) -> LiveCleanup {
+    LiveCleanup {
+        text: raw.to_owned(),
+        units_total,
+        units_polished: 0,
+        reason: Some(rejected.code()),
+    }
+}
+
+/// Validate each sentence unit before accepting the model's output for the whole dictation.
 pub(crate) fn polish_live_cleanup(raw: &str, output: &str, dictionary: &[String]) -> LiveCleanup {
     let output = strip_dictation_tags(output);
     let out_words = word_tokens(output);
     if out_words.is_empty() || output.len() > raw.len().saturating_mul(2).saturating_add(16) {
-        return LiveCleanup {
-            reason: Some(Reject::Length.code()),
-            ..finalize_without_model(raw, dictionary)
-        };
+        return reject_dictation(raw, raw_units(raw, dictionary, None).len(), Reject::Length);
     }
     let raw_words = word_tokens(raw);
     let alignment = align_tokens(&raw_words, &out_words);
@@ -1044,18 +1047,18 @@ pub(crate) fn polish_live_cleanup(raw: &str, output: &str, dictionary: &[String]
         })
     };
     let units = raw_units(raw, dictionary, Some(&keeps_capital));
+    if units.is_empty() {
+        return reject_dictation(raw, 0, Reject::Length);
+    }
     let spans = unit_spans(&raw_words, &units, &alignment, output, &out_words);
     let git_context = has_git_context(&raw_words);
     let long_enough = output.split_whitespace().take(3).count() == 3;
 
     let mut pieces = Vec::with_capacity(units.len());
-    let mut polished = 0;
-    let mut reason = None;
     for (k, &(start, end)) in units.iter().enumerate() {
-        let unit = &raw[start..end];
         let checked = match spans[k] {
             Some((from, to)) => check_unit(
-                unit,
+                &raw[start..end],
                 &output[from..to],
                 &UnitContext {
                     dictionary,
@@ -1067,27 +1070,15 @@ pub(crate) fn polish_live_cleanup(raw: &str, output: &str, dictionary: &[String]
             None => Err(Reject::DeletedWords),
         };
         match checked {
-            Ok(text) => {
-                polished += 1;
-                pieces.push(text);
-            }
-            Err(rejected) => {
-                reason.get_or_insert(rejected.code());
-                pieces.push(finalize_raw_unit(unit, dictionary, long_enough));
-            }
+            Ok(text) => pieces.push(text),
+            Err(rejected) => return reject_dictation(raw, units.len(), rejected),
         }
-    }
-    if polished == 0 {
-        return LiveCleanup {
-            reason,
-            ..finalize_without_model(raw, dictionary)
-        };
     }
     LiveCleanup {
         text: pieces.join(" "),
         units_total: units.len(),
-        units_polished: polished,
-        reason,
+        units_polished: units.len(),
+        reason: None,
     }
 }
 
@@ -1490,29 +1481,18 @@ mod tests {
     }
 
     #[test]
-    fn polishing_salvages_the_units_the_model_kept_when_it_deleted_others() {
+    fn polishing_rejects_the_full_dictation_when_the_model_deletes_words() {
         let cleanup = polish_live_cleanup(USER_RAW, USER_MODEL, &[]);
-        assert_eq!(
-            cleanup.text,
-            "Ya terminaste el refactor. Ya terminaste el refactor. La revisas hoy. \
-             No sé qué era es. Dime cómo configurar el webhook. Primero actualizo las dependencias, \
-             luego corro los test y después hago el deploy. No suena tan bien como antes."
-        );
-        // The repeated sentence and the unit with the deleted «es» come from the raw text.
-        assert_eq!((cleanup.units_total, cleanup.units_polished), (7, 5));
+        assert_eq!(cleanup.text, USER_RAW);
+        assert_eq!(cleanup.units_polished, 0);
         assert_eq!(cleanup.reason, Some("deleted_words"));
-        assert!(cleanup.polished());
-    }
+        assert!(!cleanup.polished());
 
-    #[test]
-    fn polishing_restores_a_dropped_question_unit_from_the_raw_prosody() {
         let raw = "Ya terminé la revisión del módulo  ¿Lo revisas hoy?";
         let cleanup = polish_live_cleanup(raw, "Ya terminé la revisión del módulo.", &[]);
-        assert_eq!(
-            cleanup.text,
-            "Ya terminé la revisión del módulo. ¿Lo revisas hoy?"
-        );
-        assert_eq!((cleanup.units_total, cleanup.units_polished), (2, 1));
+        assert_eq!(cleanup.text, raw);
+        assert_eq!(cleanup.reason, Some("deleted_words"));
+        assert!(!cleanup.polished());
     }
 
     #[test]
@@ -1523,7 +1503,7 @@ mod tests {
         let cleanup = polish_live_cleanup(raw, output, &[]);
         assert_eq!(cleanup.text, output);
         assert_eq!((cleanup.units_total, cleanup.units_polished), (2, 2));
-        // The old all-or-nothing rule rejects it on a single correction too many.
+        // Spelling corrections across units get independent word budgets.
         let raw = "Quiero que reviser pull request antes de hacer Merchand Main  Dime como configurar el Whook";
         assert_eq!(
             polish_live_cleanup(raw, "Quiero que revises el pull request antes de hacer merge a main. Dime cómo configurar el webhook.", &[]).units_polished,
@@ -1532,35 +1512,32 @@ mod tests {
     }
 
     #[test]
-    fn polishing_rejects_a_unit_that_changes_protected_content_only_for_that_unit() {
-        let raw = "Mariana no aprueba el pull request D-123  Luego ejecuta git --stat hoy";
-        let output = "Mariana no aprueba el pull request D-321. Luego ejecuta git --stat hoy.";
-        let cleanup = polish_live_cleanup(raw, output, &["pull request".into()]);
-        assert_eq!(
-            cleanup.text,
-            // A unit that ends in a protected token gets no closing period (as for a lone dictation).
-            "Mariana no aprueba el pull request D-123 Luego ejecuta git --stat hoy."
-        );
-        assert_eq!((cleanup.units_total, cleanup.units_polished), (2, 1));
+    fn polishing_rejects_the_full_dictation_when_a_protected_term_changes() {
+        let corrected = "abre Claude Code ahora  Luego revisa el reporte";
+        let output = "Abre Claude ahora. Luego revisa el reporte.";
+        let cleanup = polish_live_cleanup(corrected, output, &["Claude Code".into()]);
+        assert_eq!(cleanup.text, corrected);
+        assert_eq!(cleanup.units_polished, 0);
         assert_eq!(cleanup.reason, Some("protected"));
+        assert!(!cleanup.polished());
     }
 
     #[test]
-    fn unusable_model_output_falls_back_to_the_deterministic_finalization() {
-        let expected = finalize_without_model(USER_RAW, &[]);
+    fn unusable_model_output_keeps_the_full_corrected_dictation() {
         for (output, reason) in [
             ("", "length"),
             ("<dictado></dictado>", "length"),
             ("palabra ".repeat(400).as_str(), "length"),
             (
-                "Nada que ver con lo dictado en absoluto aquí ahora mismo.",
+                "Nada que ver con lo dictado en absoluto aqu? ahora mismo.",
                 "deleted_words",
             ),
         ] {
             let cleanup = polish_live_cleanup(USER_RAW, output, &[]);
-            assert_eq!(cleanup.text, expected.text, "{output}");
+            assert_eq!(cleanup.text, USER_RAW, "{output}");
             assert_eq!(cleanup.units_polished, 0);
             assert_eq!(cleanup.reason, Some(reason), "{output}");
+            assert!(!cleanup.polished());
         }
     }
 
