@@ -612,8 +612,19 @@ async fn process_capture(
         // Realtime already typed a draft at the cursor. Apply the final correction once.
         (Some(live), true) => {
             let text = fixed.text.clone();
-            if live != &text {
-                inject::live_update(live, &text)?;
+            match live_final_action(
+                live,
+                &text,
+                target.still_focused(),
+                inject::modifiers_held(),
+            ) {
+                LiveFinal::Unchanged => {}
+                LiveFinal::Apply => inject::live_update(live, &text)?,
+                // Focus moved or modifiers are held: Backspace could erase text that isn't
+                // ours. Leave the draft as typed and offer the corrected text via Ctrl+V.
+                LiveFinal::CopyOnly => {
+                    let _ = inject::copy(&text);
+                }
             }
             if settings.live_cleanup.enabled && settings.realtime.enabled {
                 spawn_live_cleanup(
@@ -1171,8 +1182,50 @@ fn correction_terms(original: &str, corrected: &str) -> Vec<String> {
     learned
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum LiveFinal {
+    Unchanged,
+    Apply,
+    CopyOnly,
+}
+
+/// Decides whether the final Live correction may edit the typed draft in place. Editing sends
+/// Backspace keystrokes, so it is only safe while the original control keeps focus and no
+/// modifier is held.
+fn live_final_action(live: &str, text: &str, focused: bool, modifiers_held: bool) -> LiveFinal {
+    if live == text {
+        LiveFinal::Unchanged
+    } else if focused && !modifiers_held {
+        LiveFinal::Apply
+    } else {
+        LiveFinal::CopyOnly
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn live_final_correction_only_types_into_the_original_unmodified_target() {
+        use super::LiveFinal;
+        let decide = super::live_final_action;
+        assert_eq!(
+            decide("hola cloud", "hola Claude", true, false),
+            LiveFinal::Apply
+        );
+        assert_eq!(decide("hola", "hola", true, false), LiveFinal::Unchanged);
+        assert_eq!(decide("hola", "hola", false, true), LiveFinal::Unchanged);
+        // Focus moved elsewhere: never send Backspace into another window.
+        assert_eq!(
+            decide("hola cloud", "hola Claude", false, false),
+            LiveFinal::CopyOnly
+        );
+        // Modifiers still held: Backspace would delete words or trigger shortcuts.
+        assert_eq!(
+            decide("hola cloud", "hola Claude", true, true),
+            LiveFinal::CopyOnly
+        );
+    }
+
     #[test]
     fn indicator_stays_near_the_anchor_inside_the_monitor_work_area() {
         use windows::Win32::Foundation::RECT;
