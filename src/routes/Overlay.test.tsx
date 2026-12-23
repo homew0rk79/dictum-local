@@ -20,16 +20,26 @@ vi.mock("../features/dictation/api", () => ({
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
-it("exposes progress while transcribing a multipart recording", async () => {
+it.each([
+  ["es", "en-US", "Grabando", "Procesando dictado", "Puliendo el texto", "Texto copiado. Pégalo con Ctrl+V."],
+  ["en", "es-PE", "Recording", "Processing dictation", "Polishing text", "Text copied. Paste it with Ctrl+V."],
+  ["auto", "en-US", "Recording", "Processing dictation", "Polishing text", "Text copied. Paste it with Ctrl+V."],
+  [undefined, "fr-FR", "Grabando", "Procesando dictado", "Puliendo el texto", "Texto copiado. Pégalo con Ctrl+V."],
+] as const)("uses the saved language %s with system %s", async (uiLanguage, system, recording, processing, polishing, copied) => {
+  vi.spyOn(navigator, "language", "get").mockReturnValue(system);
   render(<Overlay />);
   await waitFor(() => expect(bridge.handler).toBeTypeOf("function"));
-  act(() => bridge.handler?.({
-    phase: "transcribing",
-    message: "Transcribing part 2 of 3",
-  }));
-  expect(screen.getByRole("status", { name: "Transcribing part 2 of 3" })).toBeInTheDocument();
+  act(() => bridge.handler?.({ phase: "listening", recordingStarted: true, uiLanguage }));
+  expect(screen.getByRole("status", { name: recording })).toBeVisible();
+  act(() => bridge.handler?.({ phase: "transcribing" }));
+  expect(screen.getByRole("progressbar", { name: processing })).toBeVisible();
+  act(() => bridge.handler?.({ phase: "formatting" }));
+  expect(screen.getByRole("progressbar", { name: polishing })).toBeVisible();
+  act(() => bridge.handler?.({ phase: "result", statusCode: "copied" }));
+  expect(screen.getByRole("status", { name: copied })).toBeVisible();
 });
 
 it("shows the Live partial between meter updates without displaying final text", () => {
@@ -54,12 +64,22 @@ it("shows the Live partial between meter updates without displaying final text",
   expect(screen.queryByText("Polished in the editor.")).not.toBeInTheDocument();
 });
 
+it("keeps recording and translates the Live fallback notice", () => {
+  render(<Overlay />);
+  act(() => bridge.handler?.({ phase: "listening", recordingStarted: true, uiLanguage: "es" }));
+  act(() => bridge.handler?.({ phase: "listening", statusCode: "liveFallback", message: "Local stream stopped" }));
+  act(() => bridge.handler?.({ phase: "listening", level: 0.2 }));
+  expect(screen.getByRole("status", { name: "Grabando" })).toBeVisible();
+  expect(screen.getByText("Live se detuvo. La grabación continúa.")).toBeVisible();
+});
+
 it("distinguishes successful polish and failed dictation", () => {
   render(<Overlay />);
   act(() => bridge.handler?.({ phase: "result", polished: true }));
   expect(screen.getByRole("status", { name: "Text polished" })).toBeVisible();
   act(() => bridge.handler?.({ phase: "error", message: "Microphone disconnected" }));
-  expect(screen.getByRole("alert", { name: "Microphone disconnected" })).toBeVisible();
+  expect(screen.getByRole("alert", { name: "Could not complete dictation." })).toBeVisible();
+  expect(screen.getByText("Microphone disconnected")).toBeVisible();
 });
 
 it("keeps time throughout one dictation and starts at zero for the next", () => {
@@ -88,19 +108,19 @@ it("keeps the same panel in progress and ignores late microphone samples", () =>
   const panel = container.querySelector(".dictation-signal");
   expect(panel).toHaveClass("signal-active");
 
-  act(() => bridge.handler?.({ phase: "transcribing", message: "Turning speech into text" }));
+  act(() => bridge.handler?.({ phase: "transcribing" }));
   expect(container.querySelector(".dictation-signal")).toBe(panel);
   expect(panel).toHaveClass("signal-active");
-  expect(screen.getByRole("progressbar", { name: "Turning speech into text" })).toBeInTheDocument();
+  expect(screen.getByRole("progressbar", { name: "Processing dictation" })).toBeInTheDocument();
 
   act(() => bridge.handler?.({ phase: "listening", level: 0.4 }));
-  expect(screen.getByRole("progressbar", { name: "Turning speech into text" })).toBeInTheDocument();
+  expect(screen.getByRole("progressbar", { name: "Processing dictation" })).toBeInTheDocument();
 
-  act(() => bridge.handler?.({ phase: "formatting", message: "Polishing your words" }));
-  const progress = screen.getByRole("progressbar", { name: "Polishing your words" });
+  act(() => bridge.handler?.({ phase: "formatting" }));
+  const progress = screen.getByRole("progressbar", { name: "Polishing text" });
   act(() => bridge.handler?.({ phase: "listening", level: 0 }));
   act(() => vi.advanceTimersByTime(15_000));
-  expect(screen.getByRole("progressbar", { name: "Polishing your words" })).toBe(progress);
+  expect(screen.getByRole("progressbar", { name: "Polishing text" })).toBe(progress);
   expect(container.querySelector(".dictation-signal")).toBe(panel);
   expect(screen.queryByRole("status", { name: "Recording" })).not.toBeInTheDocument();
 

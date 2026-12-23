@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { I18nProvider } from "./shared/i18n/I18nProvider";
+import { I18nProvider, useT } from "./shared/i18n/I18nProvider";
 import { isPage, type Page } from "./app/Sidebar";
 import { Shell } from "./app/Shell";
 import { bootstrap, onNavigate } from "./features/settings/api";
@@ -13,7 +13,8 @@ import dictumLogo from "../logos/Dictum_png.png";
 
 export default function App() {
   const [data, setData] = useState<BootstrapData | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const t = useT("auto");
+  const [error, setError] = useState<{ detail?: string } | null>(null);
   const [theme, setTheme] = useState<Theme>(() => {
     const saved = localStorage.getItem("dictum.theme");
     return saved === "light" || saved === "dark" ? saved : "auto";
@@ -25,16 +26,18 @@ export default function App() {
   });
   const reload = useCallback(async () => {
     setError(null);
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      // Never let a slow or wedged backend leave the app stuck on the loader forever:
-      // bail out after 15s and show an actionable error with a retry button instead.
       const result = await Promise.race([
         bootstrap(),
-        new Promise<never>((_, reject) => setTimeout(() => reject(new Error("Dictum took too long to start. A microphone driver or the app data may be unavailable.")), 15000)),
+        new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), 15_000); }),
       ]);
-      setData(result);
+      if (result) setData(result);
+      else setError({});
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError({ detail: e instanceof Error ? e.message : String(e) });
+    } finally {
+      clearTimeout(timer);
     }
   }, []);
   useEffect(() => { void reload(); }, [reload]);
@@ -45,9 +48,9 @@ export default function App() {
   }, []);
   if (!data && error) return <div className="app-loader"><div className="app-error">
     <div className="brand-mark"><img src={dictumLogo} alt="Dictum" /></div>
-    <h1>Dictum couldn't start</h1>
-    <p>{error}</p>
-    <button className="app-error-retry" onClick={() => void reload()}>Retry</button>
+    <h1>{t("app.startError")}</h1>
+    <p>{error.detail ?? t("app.startTimeout")}</p>
+    <button className="app-error-retry" onClick={() => void reload()}>{t("setup.retry")}</button>
   </div></div>;
   if (!data) return <div className="app-loader"><div className="brand-mark pulse"><img src={dictumLogo} alt="Dictum" /></div></div>;
   if (!data.settings.onboardingComplete) return <OnboardingScreen initial={data.settings} devices={data.devices}

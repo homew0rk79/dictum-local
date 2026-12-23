@@ -7,3 +7,4 @@
 .overlay-page .signal-label svg { color: #d0a8fa; }
 .overlay-page .has-problem .signal-label svg { color: #ff9cae; }
 .signal-partial { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.signal-detail { display: block; font-weight: normal; }
