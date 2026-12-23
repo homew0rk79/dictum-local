@@ -68,7 +68,7 @@ Rust (approx line counts, current):
 | Settings fields | provider_models, provider_endpoints, local_endpoint, command_hotkey, formatting, snippets_verbatim, history, zero_retention, fallback_provider, allow_cloud_fallback, sync, realtime.provider | remove |
 | CLI | src/bin/dictum-cli.rs 235 + tests/cli.rs: uses create_provider/keychain/provider flags | rewrite local-only or trim (decision for proposal) |
 | Cargo deps now dead | tokio-tungstenite, hmac, crc32fast, aes-gcm, argon2, keyring, base64 (check native), `url` (store/commands uses), reqwest features `multipart`,`stream`(stream used by model download - keep), futures-util partially | prune |
-| Docs | README(.en), PRIVACY, SECURITY, CONTRIBUTING, docs/provider-*.fr.md x3, docs/transcription-provider-research.fr.md, examples/providers/openai-compatible.json, docs/local-models.md, releases | rewrite / delete |
+| Docs | README(.en), PRIVACY, SECURITY, CONTRIBUTING, docs/provider-*.fr.md x3, docs/transcription-provider-research.fr.md, docs/local-models.md, releases | rewrite / delete |
 
 Keep: transcribe/native.rs (918), prosody.rs (812), audio.rs, inject.rs, autostart.rs, focus.rs, hotkey.rs (minus command), live_cleanup.rs (+ new `check_ollama`), format.rs live-cleanup core (~1300 lines incl. tests).
 
