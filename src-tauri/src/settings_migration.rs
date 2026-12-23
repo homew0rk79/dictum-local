@@ -39,9 +39,6 @@ pub(crate) fn migrate_legacy(settings: &mut AppSettings, models: &[ModelStatus])
     if !matches!(settings.ui_language.as_str(), "auto" | "es" | "en") {
         settings.ui_language = "auto".into();
     }
-    let polish = settings.live_cleanup.enabled || settings.live_cleanup.paste_at_end;
-    settings.live_cleanup.enabled = polish;
-    settings.live_cleanup.paste_at_end = polish;
 }
 
 pub(crate) fn migrate_model_selections(settings: &mut AppSettings, models: &[ModelStatus]) {
