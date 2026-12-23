@@ -138,3 +138,17 @@ Pasaron `npx tsc --noEmit`, `cargo check --locked --all-targets`, Clippy, el che
 Completada e.1. Los README, la política de privacidad y la guía de modelos describen Prisma, el dictado local, el vocabulario, Live, Ollama opcional, la instalación, la compilación en Windows y la migración. Los documentos de proveedores se identifican como archivos históricos del proyecto original. Las notas de migración quedan en el README, ya que el repositorio carece de `NOTAS.md`.
 
 Los pasos se contrastaron con `origin/main` en `80b6d80`. La última publicación consultada, v1.1.0, precede a Prisma. Con la configuración predeterminada, el pulido inserta el texto al terminar aunque Live esté activo. La revisión fue documental y no incluyó compilación ni pruebas de escritorio.
+
+## fix (verify)
+
+Base de la revisión en `5ecb009`. Pasaron 95 pruebas de Rust y 38 de frontend antes de los cambios.
+
+| Hallazgo | RED | GREEN | Refactor |
+| --- | --- | --- | --- |
+| C1 · Idioma | Fallaron el arranque en ES, las etiquetas en la cápsula y el título del error. La regresión de Live detectó el aviso ausente. | `App.test.tsx` comprueba error y reintento en ES/EN. `Overlay.test.tsx` cubre ES/EN guardados, modo automático, fallback a ES, fases, portapapeles, Live y detalle del error. | Se reutilizan los códigos de fase y el catálogo. El idioma guardado viaja en el evento de inicio y en el de error del comando. |
+| C3 · Rechazo completo | La salida anterior conservaba cambios de Ollama en unidades contiguas al rechazo. | Las pruebas de `format.rs` y `commands.rs` verifican texto corregido íntegro y cero unidades pulidas ante cambios de términos, omisiones o salida inválida. Las pruebas de aceptación siguen pasando. | La validación devuelve el dictado corregido al primer rechazo. |
+| C4 · Interruptor único | El fixture v2 devolvía `(true, false)`. | `normalizes_v2_polish_flags_on_read_and_save` comprueba ambas discrepancias, el estado apagado y el guardado normalizado en SQLite y `config.json`. | La lectura y el guardado comparten la normalización. |
+| C6 · Paquete corrupto | Al retirar temporalmente el borrado, la prueba falló por el archivo parcial residual. | `corrupt_download_discards_partial_and_leaves_model_uninstalled` verifica el error, la eliminación del parcial y el estado sin instalar con HTTP en loopback. | Se restauró el borrado existente. El caso de descarga reanudada válida también pasa. |
+| W3 · Ejemplo obsoleto | La comprobación de existencia encontró el archivo. | La comprobación de ruta y la búsqueda en archivos rastreados confirmaron que se retiraron el ejemplo y su referencia. | Comprobación estructural. |
+
+Pasaron 96 pruebas de biblioteca, 98 en todos los destinos de Rust y 44 de frontend. También pasaron Clippy con advertencias denegadas, `cargo fmt --check`, `npx tsc --noEmit` y `git diff --check`. La prueba nativa con audio real quedó omitida porque requiere los modelos fijados y un WAV.
