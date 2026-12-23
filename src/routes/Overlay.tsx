@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { AlertCircle, Check, LoaderCircle } from "lucide-react";
 import { listenDictation } from "../features/dictation/api";
 import type { DictationState } from "../lib/types";
+import type { Language } from "../shared/i18n/catalog";
 import { useT } from "../shared/i18n/I18nProvider";
 import "./overlay.css";
 
@@ -24,7 +25,8 @@ function RecordingTime({ label }: { label: string }) {
 }
 
 export default function OverlayApp() {
-  const t = useT("auto");
+  const [language, setLanguage] = useState<Language>("auto");
+  const t = useT(language);
   const [state, setState] = useState<DictationState & { levels: number[] }>({
     phase: "idle",
     levels: silence,
@@ -34,13 +36,16 @@ export default function OverlayApp() {
     let disposed = false;
     listenDictation((next) => {
       if (disposed) return;
+      if (next.uiLanguage || next.recordingStarted) setLanguage(next.uiLanguage ?? "auto");
       setState((prev) => {
-        if (next.phase !== "listening") return { phase: next.phase, message: next.message, polished: next.polished, levels: silence };
+        if (next.phase !== "listening") return { ...next, levels: silence };
         // A queued meter sample can arrive after recording has already stopped.
         if (!next.recordingStarted && prev.phase !== "idle" && prev.phase !== "listening") return prev;
         const levels = prev.phase === "listening" && !next.recordingStarted ? prev.levels : silence;
         return {
           phase: next.phase,
+          statusCode: next.statusCode ?? (next.recordingStarted ? undefined : prev.statusCode),
+          message: next.message ?? (next.recordingStarted ? undefined : prev.message),
           text: next.text ?? (next.recordingStarted ? undefined : prev.text),
           levels: next.level === undefined ? levels : [...levels.slice(1), next.level],
         };
@@ -55,10 +60,11 @@ export default function OverlayApp() {
   if (state.phase === "idle" || state.phase === "cancelled") return null;
   const listening = state.phase === "listening";
   const working = state.phase === "transcribing" || state.phase === "formatting";
-  const problem = state.phase === "error" || (state.phase === "result" && Boolean(state.message));
-  const label = listening ? t("dictation.recording") : state.message || t(state.phase === "formatting"
-    ? "dictation.polishing" : working ? "dictation.processing" : problem ? "dictation.actionError"
-    : state.polished ? "overlay.polished" : "overlay.finished");
+  const copied = state.phase === "result" && state.statusCode === "copied";
+  const problem = state.phase === "error" || copied;
+  const label = t(listening ? "dictation.recording" : state.phase === "formatting"
+    ? "dictation.polishing" : working ? "dictation.processing" : copied ? "overlay.copied"
+    : problem ? "dictation.actionError" : state.polished ? "overlay.polished" : "overlay.finished");
 
   return <main className="overlay-page" data-theme="auto">
     <div className={`dictation-signal ${state.phase}${listening || working ? " signal-active" : ""}${problem ? " has-problem" : ""}`}>
@@ -78,13 +84,17 @@ export default function OverlayApp() {
               return <i key={index} style={{ height: 4 + strength * 30 }} />;
             })}
           </div>
-          {state.text ? <p className="signal-partial" dir="auto">{state.text}</p>
-            : <div className="signal-cancel">{t("overlay.cancel")}</div>}</>
+          {state.text && <p className="signal-partial" dir="auto">{state.text}</p>}
+          {state.statusCode === "liveFallback" ? <div className="signal-cancel" title={state.message ?? undefined}>
+            {t("overlay.liveFallback")}
+          </div> : !state.text && <div className="signal-cancel">{t("overlay.cancel")}</div>}</>
             : <div className="signal-progress" role="progressbar" aria-label={label}><span /></div>}
         </div>
       </> : <div className="signal-label" role={state.phase === "error" ? "alert" : "status"} aria-label={label}>
         {problem ? <AlertCircle size={18} aria-hidden="true" /> : <Check size={18} aria-hidden="true" />}
-        <span className="signal-message">{label}</span>
+        <span className="signal-message">{label}
+          {state.phase === "error" && state.message && <small className="signal-detail">{state.message}</small>}
+        </span>
       </div>}
     </div>
   </main>;

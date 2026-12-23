@@ -107,12 +107,14 @@ pub struct DictionaryTerm {
     pub source: String,
 }
 
-/// Older settings can pair Live with hold-to-talk. Use toggle so held modifiers
-/// do not turn dictated keystrokes into shortcuts.
 fn normalize(mut settings: AppSettings) -> AppSettings {
+    // Older settings can pair Live with hold-to-talk, leaving modifiers held during typing.
     if settings.realtime.enabled && settings.hotkey.mode == "hold" {
         settings.hotkey.mode = "toggle".into();
     }
+    let polish = settings.live_cleanup.enabled || settings.live_cleanup.paste_at_end;
+    settings.live_cleanup.enabled = polish;
+    settings.live_cleanup.paste_at_end = polish;
     settings
 }
 
@@ -251,7 +253,7 @@ impl Store {
 
     pub fn save_settings(&self, settings: &AppSettings) -> Result<()> {
         self.validate_settings(settings)?;
-        let raw = serde_json::to_string_pretty(settings)?;
+        let raw = serde_json::to_string_pretty(&normalize(settings.clone()))?;
         self.connection()?.execute("INSERT INTO settings(key,value) VALUES('app',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [&raw])?;
         fs::write(&self.config_path, raw)?;
         Ok(())
@@ -569,6 +571,52 @@ mod tests {
             assert!(settings.live_cleanup.inline_draft);
             fs::remove_dir_all(directory).unwrap();
         }
+    }
+
+    #[test]
+    fn normalizes_v2_polish_flags_on_read_and_save() {
+        let (store, directory) = test_store();
+        let connection = store.connection().unwrap();
+        for (enabled, paste_at_end) in [(true, false), (false, true), (false, false)] {
+            let raw = serde_json::json!({
+                "settingsSchema": 2,
+                "onboardingComplete": true,
+                "liveCleanup": { "enabled": enabled, "pasteAtEnd": paste_at_end, "inlineDraft": true },
+            });
+            connection
+                .execute(
+                    "INSERT OR REPLACE INTO settings(key,value) VALUES('app',?1)",
+                    [raw.to_string()],
+                )
+                .unwrap();
+
+            let active = enabled || paste_at_end;
+            let read = store.settings().unwrap();
+            assert_eq!(
+                (read.live_cleanup.enabled, read.live_cleanup.paste_at_end),
+                (active, active)
+            );
+            assert!(read.live_cleanup.inline_draft && read.onboarding_complete);
+
+            let submitted = serde_json::from_value(raw).unwrap();
+            store.save_settings(&submitted).unwrap();
+            let stored: String = connection
+                .query_row("SELECT value FROM settings WHERE key='app'", [], |row| {
+                    row.get(0)
+                })
+                .unwrap();
+            let backup = fs::read_to_string(&store.config_path).unwrap();
+            for saved in [stored, backup] {
+                let saved: AppSettings = serde_json::from_str(&saved).unwrap();
+                assert_eq!(
+                    (saved.live_cleanup.enabled, saved.live_cleanup.paste_at_end),
+                    (active, active)
+                );
+                assert!(saved.live_cleanup.inline_draft && saved.onboarding_complete);
+            }
+        }
+        drop(connection);
+        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]

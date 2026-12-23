@@ -1140,6 +1140,61 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn corrupt_download_discards_partial_and_leaves_model_uninstalled() {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+        use tokio::net::TcpListener;
+
+        let root = std::env::temp_dir().join(format!("dictum-corrupt-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let manager = ModelManager::new(root.clone());
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut model = model("whisper-base").unwrap();
+        model.url = format!("http://{}/weights", listener.local_addr().unwrap());
+        model.size = 4;
+        model.sha256 = format!("{:x}", Sha256::digest(b"good"));
+        let serve = async {
+            let (socket, _) = listener.accept().await.unwrap();
+            let mut socket = BufReader::new(socket);
+            let mut line = String::new();
+            socket.read_line(&mut line).await.unwrap();
+            assert_eq!(line, "GET /weights HTTP/1.1\r\n");
+            loop {
+                line.clear();
+                assert_ne!(socket.read_line(&mut line).await.unwrap(), 0);
+                if line == "\r\n" {
+                    break;
+                }
+            }
+            socket
+                .get_mut()
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\nbad!")
+                .await
+                .unwrap();
+        };
+        let token = CancellationToken::new();
+        let download = manager.download_inner(&model, &token, &|_| {});
+        let (result, ()) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            tokio::join!(download, serve)
+        })
+        .await
+        .unwrap();
+
+        assert!(result
+            .unwrap_err()
+            .to_string()
+            .contains("failed verification"));
+        assert!(!root.join("whisper-base.part").exists());
+        assert!(!root.join(&model.id).exists());
+        let status = manager
+            .list()
+            .into_iter()
+            .find(|row| row.model.id == model.id)
+            .unwrap();
+        assert!(!status.installed);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
     async fn interrupted_download_resumes_and_verifies_before_activation() {
         use std::io::{Read, Write};
         let root = std::env::temp_dir().join(format!("dictum-resume-{}", uuid::Uuid::new_v4()));

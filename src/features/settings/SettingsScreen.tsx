@@ -63,7 +63,7 @@ export function SettingsScreen({ initial, devices, theme, onTheme, onSaved }: {
             hotkey: enabled && current.hotkey.mode === "hold" ? { ...current.hotkey, mode: "toggle" } : current.hotkey,
           }));
         })} />
-        <Toggle label={t("settings.polish")} checked={liveCleanup.enabled || liveCleanup.pasteAtEnd}
+        <Toggle label={t("settings.polish")} checked={liveCleanup.enabled}
           onChange={enabled => patch({ liveCleanup: { ...liveCleanup, enabled, pasteAtEnd: enabled } })} />
         <Toggle label={t("settings.prosody")} checked={realtime.intonationQuestions} disabled={!realtime.enabled}
           onChange={intonationQuestions => patch({ realtime: { ...realtime, intonationQuestions } })} />

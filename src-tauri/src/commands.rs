@@ -78,20 +78,6 @@ pub struct BootstrapData {
     version: &'static str,
 }
 
-#[derive(Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct DictationEvent<'a> {
-    phase: &'a str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    level: Option<f32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    message: Option<&'a str>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    text: Option<&'a str>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    error_code: Option<&'a str>,
-}
-
 #[tauri::command]
 pub fn bootstrap(state: State<'_, AppState>) -> Result<BootstrapData, String> {
     let settings = state.store.settings().map_err(display)?;
@@ -340,7 +326,12 @@ pub fn start(app: &AppHandle, state: &AppState) -> Result<()> {
     show_recording_overlay(app, target, epoch);
     emit(
         app,
-        serde_json::json!({"phase": "listening", "level": 0.0, "recordingStarted": true}),
+        serde_json::json!({
+            "phase": "listening",
+            "level": 0.0,
+            "recordingStarted": true,
+            "uiLanguage": settings.ui_language,
+        }),
     );
     let _ = app.emit("recording:start", ());
     Ok(())
@@ -374,16 +365,7 @@ pub async fn stop_pipeline(app: AppHandle) -> Result<()> {
     {
         return Ok(());
     }
-    emit(
-        &app,
-        DictationEvent {
-            phase: "transcribing",
-            level: None,
-            message: Some("Turning speech into text"),
-            text: None,
-            error_code: None,
-        },
-    );
+    emit(&app, serde_json::json!({"phase": "transcribing"}));
     let result = process_capture(&app, capture, cleanup_ticket).await;
     if state.dictation_epoch.load(Ordering::SeqCst) != epoch {
         return Ok(());
@@ -409,7 +391,7 @@ pub async fn stop_pipeline(app: AppHandle) -> Result<()> {
                 &app,
                 serde_json::json!({
                     "phase": "result",
-                    "message": ready_to_copy.then_some("Text copied. Paste it with Ctrl+V"),
+                    "statusCode": ready_to_copy.then_some("copied"),
                     "text": &dictation.final_text,
                     "polished": dictation.polished,
                 }),
@@ -547,23 +529,14 @@ async fn process_capture(
         if !publish_live_cleanup(app, &cleanup_ticket, Preview::Pending) {
             return Err(TranscribeError::Cancelled.into());
         }
-        emit(
-            app,
-            DictationEvent {
-                phase: "formatting",
-                level: None,
-                message: Some("Polishing your words"),
-                text: None,
-                error_code: None,
-            },
-        );
+        emit(app, serde_json::json!({"phase": "formatting"}));
         let result = tokio::select! {
             biased;
             _ = cancellation.cancelled() => return Err(TranscribeError::Cancelled.into()),
             _ = cleanup_ticket.cancellation.cancelled() => return Err(TranscribeError::Cancelled.into()),
             result = live_cleanup::clean(&settings.live_cleanup.model, &fixed.text, &dictionary) => result,
         };
-        // If polish fails, add capitals and punctuation to the corrected transcript.
+        // If Ollama is unavailable, use deterministic formatting on the corrected transcript.
         let (cleanup, failure) = match result {
             Ok(cleanup) => (cleanup, None),
             Err(error) => (
@@ -805,7 +778,7 @@ async fn run_realtime(
                                 if state.realtime_live_typing.load(Ordering::SeqCst) {
                                     append_realtime_text(&state, &text);
                                 }
-                                emit(&app, DictationEvent { phase: "listening", level: None, message: None, text: Some(&text), error_code: None });
+                                emit(&app, serde_json::json!({"phase": "listening", "text": text}));
                             }
                             Some(RealtimeEvent::Final(text)) => {
                                 if state.realtime_live_typing.load(Ordering::SeqCst) {
@@ -825,22 +798,13 @@ async fn run_realtime(
         Err(error) => Some(error.to_string()),
     };
     if !finished && owns_dictation(&app) {
-        let notice = match error {
-            Some(reason) => format!(
-                "Live transcription stopped ({}) — recording normally",
-                truncate_reason(&reason)
-            ),
-            None => "Live transcription stopped — recording normally".into(),
-        };
         emit(
             &app,
-            DictationEvent {
-                phase: "listening",
-                level: None,
-                message: Some(&notice),
-                text: None,
-                error_code: None,
-            },
+            serde_json::json!({
+                "phase": "listening",
+                "statusCode": "liveFallback",
+                "message": error.as_deref().map(truncate_reason),
+            }),
         );
     }
     let _ = done.send(());
@@ -862,16 +826,7 @@ pub fn cancel(app: &AppHandle, state: &AppState) {
         // must mean nothing gets inserted, so remove it rather than leaving it behind.
         let _ = inject::live_update(&live, "");
     }
-    emit(
-        app,
-        DictationEvent {
-            phase: "cancelled",
-            level: None,
-            message: None,
-            text: None,
-            error_code: None,
-        },
-    );
+    emit(app, serde_json::json!({"phase": "cancelled"}));
     set_overlay_visible(app, false, None);
     let _ = app.emit("recording:cancel", ());
 }
@@ -974,15 +929,19 @@ fn emit<T: Serialize + Clone>(app: &AppHandle, payload: T) {
 }
 fn emit_error(app: &AppHandle, code: &str, message: &str) {
     set_overlay_visible(app, true, None);
+    let language = app
+        .state::<AppState>()
+        .store
+        .settings()
+        .map_or_else(|_| "auto".into(), |settings| settings.ui_language);
     emit(
         app,
-        DictationEvent {
-            phase: "error",
-            level: None,
-            message: Some(message),
-            text: None,
-            error_code: Some(code),
-        },
+        serde_json::json!({
+            "phase": "error",
+            "errorCode": code,
+            "message": message,
+            "uiLanguage": language,
+        }),
     );
 }
 fn show_recording_overlay(app: &AppHandle, target: FocusedApp, epoch: u64) {
@@ -1104,16 +1063,7 @@ fn hide_overlay_later(app: AppHandle, delay: u64, epoch: u64) {
             return;
         }
         set_overlay_visible(&app, false, None);
-        emit(
-            &app,
-            DictationEvent {
-                phase: "idle",
-                level: None,
-                message: None,
-                text: None,
-                error_code: None,
-            },
-        );
+        emit(&app, serde_json::json!({"phase": "idle"}));
     });
 }
 fn display(error: impl std::fmt::Display) -> String {
@@ -1312,7 +1262,7 @@ mod tests {
             &enabled_terms(&entries),
         );
         assert_eq!(cleanup.reason, Some("protected"));
-        assert_eq!(cleanup.text, "Abre Claude Code ahora.");
+        assert_eq!(cleanup.text, fixed.text);
         assert!(!cleanup.polished());
         repo::toggle(&store, entry.id, false).unwrap();
         assert_eq!(preview(&store, &raw).unwrap().text, raw);

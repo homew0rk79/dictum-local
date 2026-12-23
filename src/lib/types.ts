@@ -35,6 +35,8 @@ export type DictationPhase = "idle" | "listening" | "transcribing" | "formatting
 export interface DictationState {
   phase: DictationPhase;
   recordingStarted?: boolean;
+  uiLanguage?: Language;
+  statusCode?: "copied" | "liveFallback" | null;
   polished?: boolean;
   level?: number;
   message?: string;

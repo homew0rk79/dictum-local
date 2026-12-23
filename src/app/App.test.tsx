@@ -19,6 +19,26 @@ afterEach(() => {
   history.replaceState(null, "", "/");
 });
 
+it.each([
+  ["es-PE", "Dictum no pudo iniciar", "Reintentar"],
+  ["en-US", "Dictum couldn't start", "Retry"],
+])("localizes bootstrap failure for %s and retries", async (locale, title, retry) => {
+  vi.spyOn(navigator, "language", "get").mockReturnValue(locale);
+  let bootAttempts = 0;
+  const invoke = vi.fn(async (command: string) => {
+    if (command === "list_local_models") return [];
+    if (command !== "bootstrap") return null;
+    if (bootAttempts++ === 0) throw new Error("Audio device unavailable");
+    return { ...browserBootstrap, settings: { ...defaults, onboardingComplete: true } };
+  });
+  vi.stubGlobal("__TAURI_INTERNALS__", { invoke });
+  render(<App />);
+  expect(await screen.findByRole("heading", { name: title })).toBeVisible();
+  expect(screen.getByText("Audio device unavailable")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: retry }));
+  expect(await screen.findByRole("heading", { name: "Inicio" })).toBeVisible();
+});
+
 it("opens Vocabulary from the Spanish sidebar and moves the active item", async () => {
   browserBootstrap.settings = { ...defaults, onboardingComplete: true };
   render(<App />);

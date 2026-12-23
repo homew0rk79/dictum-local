@@ -2,6 +2,8 @@ type Locale = "es" | "en";
 export type Language = Locale | "auto";
 
 export const catalog = {
+  "app.startError": { es: "Dictum no pudo iniciar", en: "Dictum couldn't start" },
+  "app.startTimeout": { es: "Dictum tardó demasiado en iniciar. El controlador del micrófono o los datos de la aplicación podrían no estar disponibles.", en: "Dictum took too long to start. A microphone driver or the app data may be unavailable." },
   "nav.home": { es: "Inicio", en: "Home" },
   "nav.vocabulary": { es: "Vocabulario", en: "Vocabulary" },
   "nav.models": { es: "Modelos", en: "Models" },
@@ -137,6 +139,8 @@ export const catalog = {
   "overlay.elapsed": { es: "Tiempo de grabación", en: "Elapsed recording time" },
   "overlay.cancel": { es: "Esc para cancelar", en: "Esc to cancel" },
   "overlay.finished": { es: "Dictado terminado", en: "Dictation finished" },
+  "overlay.liveFallback": { es: "Live se detuvo. La grabación continúa.", en: "Live stopped. Recording continues." },
+  "overlay.copied": { es: "Texto copiado. Pégalo con Ctrl+V.", en: "Text copied. Paste it with Ctrl+V." },
   "overlay.polished": { es: "Texto pulido", en: "Text polished" },
 } as const satisfies Record<string, Record<Locale, string>>;
 
