@@ -48,6 +48,28 @@ Con el pulido activo el texto (ya corregido por vocabulario) MUST enviarse a Oll
 - WHEN la salida pasa el validador
 - THEN se inserta el pulido y `polished`=true
 
+### Requirement: Pulido incremental de Live con pegado al final
+
+Con Live y el pegado pulido al final activos, el sistema MUST pulir secuencialmente los segmentos confirmados por Nemotron en segundo plano. La cápsula MUST seguir mostrando el texto crudo. Al detener la grabación, el sistema MUST corregir el texto final completo con el motor de vocabulario antes de reutilizar un segmento. Solo MUST reutilizar resultados cuyo texto corregido y diccionario coincidan con los de esa parte del resultado final. Los reemplazos de vocabulario MUST poder cruzar los límites entre segmentos.
+
+#### Scenario: Pausa y continuación del dictado
+- GIVEN Nemotron confirma un segmento mientras sigue la grabación
+- WHEN Ollama tarda en responder y el usuario sigue hablando
+- THEN el audio y los subtítulos siguen su curso
+- AND al detenerse se aprovechan las piezas válidas, se pule el texto restante con un límite de tiempo y se inserta un único resultado
+
+#### Scenario: Un reemplazo cruza una pausa
+- GIVEN la variante «cloud code» abarca dos segmentos confirmados
+- WHEN el vocabulario corrige el texto final a «Claude Code»
+- THEN se pule de nuevo la parte afectada con el término completo y se reutilizan las demás piezas que coincidan
+
+#### Scenario: El pulido falla o se cancela
+- GIVEN hay trabajo de pulido incremental pendiente
+- WHEN el validador rechaza una pieza que coincide con el texto final
+- THEN se inserta el texto corregido completo con `polished=false`
+- AND si Ollama falla o vence el plazo se aplica el formato determinista a todo el texto
+- AND si el usuario cancela, comienza otro dictado o se invalida el permiso de pulido, se cancela el trabajo anterior y sus resultados se descartan
+
 ### Requirement: Última dictación en memoria
 
 El sistema MUST mantener `last_dictation {raw, final, polished, at}` solo en memoria, MUST emitir un evento al actualizarse y MUST NOT persistirla en disco.

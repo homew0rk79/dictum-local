@@ -8,8 +8,11 @@ use tokio_util::sync::CancellationToken;
 
 use crate::format::{live_cleanup_messages, polish_live_cleanup, LiveCleanup};
 
+mod incremental;
+pub(crate) use incremental::{Completion, Incremental};
+
 const OLLAMA_LOOPBACK: &str = "http://127.0.0.1:11434";
-const TIMEOUT: Duration = Duration::from_secs(20);
+pub(crate) const TIMEOUT: Duration = Duration::from_secs(20);
 const MAX_INPUT_BYTES: usize = 6_000;
 const KEEP_ALIVE: &str = "15m";
 const TIMED_OUT: &str = "local cleanup timed out";

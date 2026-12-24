@@ -110,14 +110,19 @@ pub(super) fn native(opts: &TranscribeOpts, root: &Path) -> Result<RealtimeSessi
                         result.as_ref(),
                         options.intonation_questions,
                     );
-                    segments.push(prosody::Segment { text: raw, tones });
+                    let segment = prosody::Segment { text: raw, tones };
+                    let rendered = segment.render(options.intonation_questions);
+                    segments.push(segment);
                     segment_audio.clear();
                     segment_dropped = 0;
                     committed = text.clone();
                     recognizer.reset(&stream);
                     // Fresh left context: without it the next short phrase after a pause is lost.
                     stream.accept_waveform(16000, &[0.0; LEAD_PAD_SAMPLES]);
-                    RealtimeEvent::Committed(text)
+                    RealtimeEvent::Committed {
+                        text,
+                        segment: rendered,
+                    }
                 } else {
                     RealtimeEvent::Partial(text)
                 };
