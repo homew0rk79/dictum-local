@@ -19,7 +19,8 @@ En **Modelos**, elige **Descargar** y luego **Usar modelo** al terminar. Si ya t
 ## Vocabulario y modo Live
 
 - En **Vocabulario → Añadir término**, escribe la forma que quieres insertar, como `pull request`, y en **Suena como** pon una variante que transcribe el modelo, como `pul ricuest`. Escribe una variante por línea y usa **Probar** para comprobar el resultado. También puedes seleccionar texto crudo del último dictado en **Inicio** y usar **Añadir término**.
-- Las entradas activas corrigen el texto final antes del pulido opcional. Las coincidencias respetan los límites de palabra, ignoran mayúsculas y acentos y conservan la distinción entre **ñ** y **n**.
+- Las entradas activas con reemplazos fijos corrigen el texto final antes del pulido opcional. Las coincidencias respetan los límites de palabra, ignoran mayúsculas y acentos y conservan la distinción entre **ñ** y **n**.
+- Activa **Decidir por contexto** para variantes que también tienen un uso común. Por ejemplo, añade `Claude` con la variante `cloud` y el significado «asistente de inteligencia artificial». Ollama evalúa la oración durante el pulido. Si el pulido está desactivado, no está disponible o la respuesta se rechaza, se conserva la variante transcrita. Puedes mantener otra entrada fija para `cloud code` → `Claude Code`. **Probar** aplica los reemplazos fijos y señala las variantes que necesitan contexto.
 - Para transcribir mientras hablas, instala **Nemotron 3.5 Live** en **Modelos** y activa **Modo Live** en **Ajustes**. Con el pulido desactivado, Live escribe el borrador en el campo y aplica el vocabulario al terminar. Con el pulido activado, la configuración predeterminada inserta el resultado al terminar.
 
 ## Pulido opcional con Ollama

@@ -11,7 +11,7 @@ pub fn list(store: &Store) -> Result<Vec<Entry>> {
 
 fn read_entries(connection: &Connection) -> Result<Vec<Entry>> {
     let mut statement = connection.prepare(
-        "SELECT d.id,d.term,d.note,d.enabled,d.source,d.created_at,v.variant
+        "SELECT d.id,d.term,d.note,d.enabled,d.source,d.created_at,d.contextual,v.variant
          FROM dictionary d LEFT JOIN vocabulary_variant v ON v.term_id=d.id
          ORDER BY d.term COLLATE NOCASE,d.id,v.id",
     )?;
@@ -28,9 +28,10 @@ fn read_entries(connection: &Connection) -> Result<Vec<Entry>> {
                 enabled: row.get(3)?,
                 source: row.get(4)?,
                 created_at: row.get(5)?,
+                contextual: row.get(6)?,
             });
         }
-        if let Some(variant) = row.get(6)? {
+        if let Some(variant) = row.get(7)? {
             entries
                 .last_mut()
                 .expect("entry for row")
@@ -50,18 +51,19 @@ pub fn save(store: &Store, draft: &Draft) -> Result<Entry> {
         variants,
         note,
         enabled,
+        contextual,
     } = validate(draft, &read_entries(&tx)?)?;
     let (id, source, created_at) = match id {
         Some(id) => tx.query_row(
-            "UPDATE dictionary SET term=?1,note=?2,enabled=?3 WHERE id=?4
+            "UPDATE dictionary SET term=?1,note=?2,enabled=?3,contextual=?4 WHERE id=?5
              RETURNING id,source,created_at",
-            params![term, note, enabled, id],
+            params![term, note, enabled, contextual, id],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )?,
         None => tx.query_row(
-            "INSERT INTO dictionary(term,note,enabled,created_at) VALUES(?1,?2,?3,unixepoch())
+            "INSERT INTO dictionary(term,note,enabled,contextual,created_at) VALUES(?1,?2,?3,?4,unixepoch())
              RETURNING id,source,created_at",
-            params![term, note, enabled],
+            params![term, note, enabled, contextual],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )?,
     };
@@ -79,6 +81,7 @@ pub fn save(store: &Store, draft: &Draft) -> Result<Entry> {
         variants,
         note,
         enabled,
+        contextual,
         source,
         created_at,
     })
@@ -114,6 +117,7 @@ mod tests {
             variants: vec!["táury".into(), "TAURY".into(), "tauree".into()],
             note: "Dev tooling".into(),
             enabled: true,
+            contextual: true,
         };
         let saved = save(&store, &draft).unwrap();
         assert_eq!(saved.variants, ["táury", "tauree"]);
@@ -127,12 +131,18 @@ mod tests {
         let entry = list(&store).unwrap().pop().unwrap();
         assert_eq!(entry.variants, ["tauree"]);
         assert_eq!(entry.note, "Dev tooling");
-        assert!(!entry.enabled);
+        assert!(!entry.enabled && entry.contextual);
 
         delete(&store, legacy.id).unwrap();
         assert!(list(&store).unwrap().is_empty());
         draft.id = None;
         assert_eq!(save(&store, &draft).unwrap().variants, ["tauree"]);
+        let entry = list(&store).unwrap().pop().unwrap();
+        assert!(entry.contextual);
+        draft.id = Some(entry.id);
+        draft.contextual = false;
+        save(&store, &draft).unwrap();
+        assert!(!list(&store).unwrap()[0].contextual);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -151,6 +161,7 @@ mod tests {
         draft.variants = vec!["tauree".into()];
         let second = save(&store, &draft).unwrap();
         draft.id = Some(second.id);
+        draft.contextual = true;
         draft.variants = vec!["Cloud-Code".into()];
         let error = save(&store, &draft).unwrap_err();
         assert!(matches!(error.downcast_ref::<VocabError>(),

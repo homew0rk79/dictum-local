@@ -58,6 +58,7 @@ struct Finish {
     raw: String,
     corrected: vocabulary::Outcome,
     dictionary: Arc<[String]>,
+    contextual: Arc<vocabulary::Contextual>,
     had_commits: bool,
 }
 
@@ -92,9 +93,9 @@ impl Incremental {
             entries,
             dictionary,
             cancellation,
-            move |text, dictionary| {
+            move |text, dictionary, contextual| {
                 let model = model.clone();
-                async move { clean(&model, &text, &dictionary).await }
+                async move { clean(&model, &text, &dictionary, &contextual).await }
             },
         )
     }
@@ -106,12 +107,13 @@ impl Incremental {
         mut polish: F,
     ) -> Self
     where
-        F: FnMut(String, Arc<[String]>) -> Fut + Send + 'static,
+        F: FnMut(String, Arc<[String]>, Arc<vocabulary::Contextual>) -> Fut + Send + 'static,
         Fut: Future<Output = Result<LiveCleanup>> + Send,
     {
         let (commits, mut pending) = mpsc::unbounded_channel::<String>();
         let (finish, mut finishing) = oneshot::channel::<Finish>();
         let dictionary: Arc<[String]> = dictionary.into();
+        let contextual = Arc::new(vocabulary::Contextual::from_entries(&entries));
         let worker = tokio::spawn(async move {
             tokio::select! {
                 biased;
@@ -135,13 +137,13 @@ impl Incremental {
                                     continue;
                                 }
                                 state.latest = None;
-                                if let Ok(cleanup) = polish(input.to_owned(), dictionary.clone()).await {
-                                    state.record(&corrected, input, cleanup);
+                                if let Ok(cleanup) = polish(input.to_owned(), dictionary.clone(), contextual.clone()).await {
+                                    state.record(&corrected, input, cleanup, &contextual);
                                 }
                             }
                         }
                     };
-                    if request.dictionary != dictionary
+                    if request.dictionary != dictionary || request.contextual != contextual
                         || !request.raw.strip_prefix(&state.raw).is_some_and(|tail| {
                             state.raw.is_empty() || tail.is_empty() || tail.starts_with(char::is_whitespace)
                         })
@@ -180,6 +182,7 @@ impl Incremental {
         raw: &str,
         corrected: &vocabulary::Outcome,
         dictionary: Vec<String>,
+        contextual: vocabulary::Contextual,
         budget: Duration,
     ) -> Option<Completion> {
         let text = &corrected.text;
@@ -194,6 +197,7 @@ impl Incremental {
                 applied: corrected.applied.clone(),
             },
             dictionary: dictionary.clone().into(),
+            contextual: Arc::new(contextual),
             had_commits: self.queued_bytes != 0,
         };
         let _ = self.finish.take()?.send(request);
@@ -268,13 +272,19 @@ impl Speculation {
         (self.settled.len(), start)
     }
 
-    fn record(&mut self, corrected: &vocabulary::Outcome, input: &str, cleanup: LiveCleanup) {
+    fn record(
+        &mut self,
+        corrected: &vocabulary::Outcome,
+        input: &str,
+        cleanup: LiveCleanup,
+        contextual: &vocabulary::Contextual,
+    ) {
         let settled_before = self.settled.len();
         if cleanup.reason.is_none() {
             let offset = corrected.text.len() - input.len();
             let mut start = 0;
             let mut output_start = 0;
-            let pieces: Option<Vec<_>> = settled_sentence_ends(input, &cleanup.text)
+            let pieces: Option<Vec<_>> = settled_sentence_ends(input, &cleanup.text, contextual)
                 .into_iter()
                 .map(|(end, output_end)| {
                     let raw_end = translate_end(offset + end, &corrected.applied, true)?;
@@ -303,7 +313,7 @@ impl Speculation {
 impl Finish {
     async fn resolve<F, Fut>(self, state: Speculation, mut polish: F) -> Completion
     where
-        F: FnMut(String, Arc<[String]>) -> Fut,
+        F: FnMut(String, Arc<[String]>, Arc<vocabulary::Contextual>) -> Fut,
         Fut: Future<Output = Result<LiveCleanup>>,
     {
         let (mut count, end) = state.matching_prefix(&self.corrected);
@@ -329,7 +339,12 @@ impl Finish {
                 (Ok(latest.cleanup), 0)
             }
             None => (
-                polish(text[end..].trim_start().to_owned(), dictionary.clone()).await,
+                polish(
+                    text[end..].trim_start().to_owned(),
+                    dictionary.clone(),
+                    self.contextual.clone(),
+                )
+                .await,
                 1,
             ),
         };

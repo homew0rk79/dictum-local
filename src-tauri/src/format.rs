@@ -1,10 +1,28 @@
 use serde_json::json;
 
-fn word_tokens(text: &str) -> Vec<(usize, usize, String)> {
+use crate::vocabulary::Contextual;
+mod contextual;
+use contextual::Matches;
+
+type Word = (usize, usize, String);
+
+fn word_tokens(text: &str) -> Vec<Word> {
+    tokenize(text, false)
+}
+
+fn contextual_words(text: &str) -> Vec<Word> {
+    tokenize(text, true)
+}
+
+fn tokenize(text: &str, include_marks: bool) -> Vec<Word> {
     let mut tokens = Vec::new();
     let mut start: Option<usize> = None;
     for (index, ch) in text.char_indices() {
-        if ch.is_alphanumeric() {
+        if ch.is_alphanumeric()
+            || (include_marks
+                && start.is_some()
+                && unicode_normalization::char::is_combining_mark(ch))
+        {
             if start.is_none() {
                 start = Some(index);
             }
@@ -59,7 +77,11 @@ const TAMBIEN_SHOTS: &[(&str, &str)] = &[
     ),
 ];
 
-pub(crate) fn live_cleanup_messages(raw: &str, dictionary: &[String]) -> serde_json::Value {
+pub(crate) fn live_cleanup_messages(
+    raw: &str,
+    dictionary: &[String],
+    contextual: &Contextual,
+) -> serde_json::Value {
     let vocabulary = dictionary
         .iter()
         .filter(|term| !term.trim().is_empty() && term.len() <= 80)
@@ -79,7 +101,7 @@ pub(crate) fn live_cleanup_messages(raw: &str, dictionary: &[String]) -> serde_j
     } else {
         ""
     };
-    let system = format!(
+    let mut system = format!(
         "Corrige la transcripción automática usando la oración completa. \
          Conserva el idioma de cada palabra, el sentido, los nombres, los números, los comandos \
          y los identificadores. Corrige la ortografía, la puntuación y las confusiones de sonido \
@@ -96,6 +118,7 @@ pub(crate) fn live_cleanup_messages(raw: &str, dictionary: &[String]) -> serde_j
          Devuelve solamente el texto corregido, sin comillas ni explicaciones. \
          Vocabulario de referencia: {vocabulary}"
     );
+    contextual.append_hint(&mut system);
     let mut shots = CLEANUP_SHOTS.to_vec();
     if mentions_tambien {
         shots.extend_from_slice(TAMBIEN_SHOTS);
@@ -305,6 +328,7 @@ impl LiveCleanup {
 
 struct UnitContext<'a> {
     dictionary: &'a [String],
+    contextual: &'a Contextual,
     git_context: bool,
     /// `None`: decide from the unit's own length (a lone dictation).
     long_enough: Option<bool>,
@@ -334,6 +358,7 @@ pub(crate) fn validate_live_cleanup(
         output,
         &UnitContext {
             dictionary,
+            contextual: &Contextual::default(),
             git_context,
             long_enough: None,
             initial_editable: false,
@@ -345,10 +370,18 @@ pub(crate) fn validate_live_cleanup(
 fn check_unit(raw: &str, output: &str, context: &UnitContext) -> Result<String, Reject> {
     let dictionary = context.dictionary;
     let output = strip_dictation_tags(output);
-    if output.is_empty() || output.len() > raw.len().saturating_mul(2).saturating_add(16) {
+    let tokenize = if context.contextual.is_empty() {
+        word_tokens
+    } else {
+        contextual_words
+    };
+    let raw_words = tokenize(raw);
+    let cleaned_words = tokenize(output);
+    let matches = Matches::new(raw, &raw_words, output, &cleaned_words, context.contextual);
+    if output.is_empty() || output.len() > length_limit(raw, &matches) {
         return Err(Reject::Length);
     }
-    if !protected_fragments(raw).eq(protected_fragments(output))
+    if (matches.is_empty() && !protected_fragments(raw).eq(protected_fragments(output)))
         || dictionary
             .iter()
             .any(|term| raw.contains(term) && !output.contains(term))
@@ -356,7 +389,6 @@ fn check_unit(raw: &str, output: &str, context: &UnitContext) -> Result<String, 
         return Err(Reject::Protected);
     }
 
-    let raw_words = word_tokens(raw);
     let git_context = context.git_context;
     let mut source: Vec<(String, bool)> = raw_words
         .iter()
@@ -371,7 +403,6 @@ fn check_unit(raw: &str, output: &str, context: &UnitContext) -> Result<String, 
     if let Some(first) = source.first_mut().filter(|_| context.initial_editable) {
         first.1 = true;
     }
-    let cleaned_words = word_tokens(output);
     let cleaned: Vec<(String, bool)> = cleaned_words
         .iter()
         .map(|(_, _, word)| (ignore_spanish_accents(word), word == "qué"))
@@ -388,6 +419,8 @@ fn check_unit(raw: &str, output: &str, context: &UnitContext) -> Result<String, 
     let mut after_hacer = false;
     let mut after_degree = false;
     let mut after_para = false;
+    let mut source_edits = Vec::new();
+    let mut output_edits = Vec::new();
     while cleaned_index < cleaned.len() {
         let current = cleaned_index;
         cleaned_index += 1;
@@ -401,8 +434,23 @@ fn check_unit(raw: &str, output: &str, context: &UnitContext) -> Result<String, 
         while source_index < source.len()
             && source[source_index].0 != word
             && is_hesitation(&source[source_index].0)
+            && matches.at(source_index, current).next().is_none()
         {
             source_index += 1;
+        }
+        if let Some(edit) = matches.at(source_index, current).next() {
+            let source_end = source_index + edit.source;
+            let output_end = current + edit.target;
+            source_edits.push(raw_words[source_index].0..raw_words[source_end - 1].1);
+            output_edits.push(cleaned_words[current].0..cleaned_words[output_end - 1].1);
+            aligned[current..output_end].fill(Some(source_index));
+            aligned[output_end - 1] = Some(source_end - 1);
+            source_index = source_end;
+            cleaned_index = output_end;
+            after_hacer = false;
+            after_degree = false;
+            after_para = false;
+            continue;
         }
         // An unstressed article may be absent from the transcript before an unchanged word.
         if matches!(word, "el" | "la" | "los" | "las" | "the")
@@ -496,6 +544,11 @@ fn check_unit(raw: &str, output: &str, context: &UnitContext) -> Result<String, 
     {
         return Err(Reject::DeletedWords);
     }
+    if !matches.is_empty()
+        && !protected_outside(raw, &source_edits).eq(protected_outside(output, &output_edits))
+    {
+        return Err(Reject::Protected);
+    }
 
     let long_enough = context
         .long_enough
@@ -509,6 +562,27 @@ fn check_unit(raw: &str, output: &str, context: &UnitContext) -> Result<String, 
         dictionary,
         long_enough,
     ))
+}
+
+fn length_limit(raw: &str, matches: &Matches) -> usize {
+    raw.len()
+        .saturating_mul(2)
+        .saturating_add(16)
+        .saturating_add(matches.extra_bytes)
+}
+
+// An exact declared edit may contain acronyms or hyphens. A protected fragment
+// that extends outside that edit (for example --cloud) must still be preserved.
+fn protected_outside<'a>(
+    text: &'a str,
+    edits: &'a [std::ops::Range<usize>],
+) -> impl Iterator<Item = &'a str> {
+    protected_fragments(text).filter(move |fragment| {
+        let start = fragment.as_ptr() as usize - text.as_ptr() as usize;
+        !edits
+            .iter()
+            .any(|edit| start >= edit.start && start + fragment.len() <= edit.end)
+    })
 }
 
 /// Does the raw transcript put a `?` right after word `index` (skipping trailing hesitations)?
@@ -747,6 +821,15 @@ fn raw_units(
     keeps_capital: Option<&dyn Fn(usize) -> bool>,
 ) -> Vec<(usize, usize)> {
     let words = word_tokens(raw);
+    raw_units_with_words(raw, dictionary, keeps_capital, &words)
+}
+
+fn raw_units_with_words(
+    raw: &str,
+    dictionary: &[String],
+    keeps_capital: Option<&dyn Fn(usize) -> bool>,
+    words: &[Word],
+) -> Vec<(usize, usize)> {
     let begin = raw.len() - raw.trim_start().len();
     let finish = raw.trim_end().len();
     if words.is_empty() {
@@ -837,24 +920,18 @@ fn raw_units(
 /// Longest common subsequence of normalised words (accents and case ignored, raw hesitations
 /// skipped): `result[raw word]` is the output word it matches. Earlier raw words win ties, so a
 /// sentence the model deleted from a repeated pair is attributed to the second copy.
-fn align_tokens(
-    raw_words: &[(usize, usize, String)],
-    out_words: &[(usize, usize, String)],
-) -> Vec<Option<usize>> {
-    align_tokens_with_cuts(raw_words, out_words, &mut [])
-}
-
 fn align_tokens_with_cuts(
-    raw_words: &[(usize, usize, String)],
-    out_words: &[(usize, usize, String)],
+    raw_words: &[Word],
+    out_words: &[Word],
     cuts: &mut [(usize, usize)],
-) -> Vec<Option<usize>> {
+    edits: &Matches,
+) -> Vec<Option<(usize, usize)>> {
     let mut result = vec![None; raw_words.len()];
     let source: Vec<(usize, String)> = raw_words
         .iter()
         .enumerate()
         .map(|(index, word)| (index, ignore_spanish_accents(&word.2)))
-        .filter(|(_, word)| !is_hesitation(word))
+        .filter(|(_, word)| !edits.is_empty() || !is_hesitation(word))
         .collect();
     let target: Vec<String> = out_words
         .iter()
@@ -866,13 +943,20 @@ fn align_tokens_with_cuts(
     }
     let width = m + 1;
     let mut table = vec![0u16; (n + 1) * width];
+    let exact = |i: usize, j: usize| source[i].1 == target[j] && !is_hesitation(&source[i].1);
     for i in (0..n).rev() {
         for j in (0..m).rev() {
-            table[i * width + j] = if source[i].1 == target[j] {
-                table[(i + 1) * width + j + 1] + 1
-            } else {
-                table[(i + 1) * width + j].max(table[i * width + j + 1])
-            };
+            let mut score = table[(i + 1) * width + j].max(table[i * width + j + 1]);
+            if exact(i, j) {
+                score = score.max(table[(i + 1) * width + j + 1] + 2);
+            }
+            for edit in edits.at(source[i].0, j) {
+                score = score.max(
+                    table[(i + edit.source) * width + j + edit.target]
+                        + (edit.source + edit.target) as u16,
+                );
+            }
+            table[i * width + j] = score;
         }
     }
     if !cuts.is_empty() {
@@ -897,7 +981,7 @@ fn align_tokens_with_cuts(
                     if score == table[i * width + j + 1] {
                         row[j + 1] = true;
                     }
-                    if i < n && source[i].1 == target[j] {
+                    if i < n && exact(i, j) && score == table[(i + 1) * width + j + 1] + 2 {
                         next[j + 1] = true;
                     }
                 }
@@ -909,10 +993,19 @@ fn align_tokens_with_cuts(
 
     let (mut i, mut j) = (0, 0);
     while i < n && j < m {
-        if source[i].1 == target[j] {
-            result[source[i].0] = Some(j);
+        let score = table[i * width + j];
+        if exact(i, j) && score == table[(i + 1) * width + j + 1] + 2 {
+            result[source[i].0] = Some((j, j));
             i += 1;
             j += 1;
+        } else if let Some(edit) = edits.at(source[i].0, j).find(|edit| {
+            score
+                == table[(i + edit.source) * width + j + edit.target]
+                    + (edit.source + edit.target) as u16
+        }) {
+            result[i..i + edit.source].fill(Some((j, j + edit.target - 1)));
+            i += edit.source;
+            j += edit.target;
         } else if table[(i + 1) * width + j] >= table[i * width + j + 1] {
             i += 1;
         } else {
@@ -924,16 +1017,31 @@ fn align_tokens_with_cuts(
 
 /// End offsets in the source and start offsets of the next validated sentence.
 /// Keep the entire span open if any boundary lacks two adjacent, unambiguous anchors.
-pub(crate) fn settled_sentence_ends(raw: &str, output: &str) -> Vec<(usize, usize)> {
+pub(crate) fn settled_sentence_ends(
+    raw: &str,
+    output: &str,
+    contextual: &Contextual,
+) -> Vec<(usize, usize)> {
     let sentences = split_sentences(output);
     if sentences.len() < 2 {
         return Vec::new();
     }
 
-    let raw_words = word_tokens(raw);
-    let out_words = word_tokens(output);
+    let tokenize = if contextual.is_empty() {
+        word_tokens
+    } else {
+        contextual_words
+    };
+    let raw_words = tokenize(raw);
+    let out_words = tokenize(output);
+    // A candidate substitution can span several words on either side. Leave
+    // the span open unless all cuts can be established using ordinary anchors.
+    let edits = Matches::new(raw, &raw_words, output, &out_words, contextual);
+    if !edits.is_empty() {
+        return Vec::new();
+    }
     let mut cuts = vec![(usize::MAX, 0); out_words.len() + 1];
-    let alignment = align_tokens_with_cuts(&raw_words, &out_words, &mut cuts);
+    let alignment = align_tokens_with_cuts(&raw_words, &out_words, &mut cuts, &edits);
     let ends: Option<Vec<_>> = sentences
         .windows(2)
         .map(|pair| {
@@ -943,8 +1051,10 @@ pub(crate) fn settled_sentence_ends(raw: &str, output: &str) -> Vec<(usize, usiz
             if first != last || right == 0 || right == out_words.len() {
                 return None;
             }
-            let left_raw = alignment.iter().position(|&word| word == Some(right - 1))?;
-            if alignment.get(left_raw + 1) != Some(&Some(right)) {
+            let left_raw = alignment
+                .iter()
+                .position(|&word| word == Some((right - 1, right - 1)))?;
+            if alignment.get(left_raw + 1) != Some(&Some((right, right))) {
                 return None;
             }
             let gap_start = raw_words[left_raw].1;
@@ -979,7 +1089,7 @@ struct Anchor {
 fn unit_spans(
     raw_words: &[(usize, usize, String)],
     units: &[(usize, usize)],
-    alignment: &[Option<usize>],
+    alignment: &[Option<(usize, usize)>],
     output: &str,
     out_words: &[(usize, usize, String)],
 ) -> Vec<Option<(usize, usize)>> {
@@ -994,8 +1104,10 @@ fn unit_spans(
             let to = raw_words.partition_point(|word| word.0 < end);
             let mut matches =
                 (from..to).filter_map(|index| alignment[index].map(|out| (index, out)));
-            let (first_raw, first) = matches.next()?;
-            let (last_raw, last) = matches.next_back().unwrap_or((first_raw, first));
+            let (first_raw, (first, first_end)) = matches.next()?;
+            let (last_raw, (_, last)) = matches
+                .next_back()
+                .unwrap_or((first_raw, (first, first_end)));
             Some(Anchor {
                 first,
                 last,
@@ -1111,24 +1223,48 @@ fn reject_dictation(raw: &str, units_total: usize, rejected: Reject) -> LiveClea
 }
 
 /// Validate each sentence unit before accepting the model's output for the whole dictation.
-pub(crate) fn polish_live_cleanup(raw: &str, output: &str, dictionary: &[String]) -> LiveCleanup {
+pub(crate) fn polish_live_cleanup(
+    raw: &str,
+    output: &str,
+    dictionary: &[String],
+    contextual: &Contextual,
+) -> LiveCleanup {
     let output = strip_dictation_tags(output);
-    let out_words = word_tokens(output);
-    if out_words.is_empty() || output.len() > raw.len().saturating_mul(2).saturating_add(16) {
+    let tokenize = if contextual.is_empty() {
+        word_tokens
+    } else {
+        contextual_words
+    };
+    let out_words = tokenize(output);
+    let raw_words = tokenize(raw);
+    let edits = Matches::new(raw, &raw_words, output, &out_words, contextual);
+    if out_words.is_empty() || output.len() > length_limit(raw, &edits) {
         return reject_dictation(raw, raw_units(raw, dictionary, None).len(), Reject::Length);
     }
-    let raw_words = word_tokens(raw);
-    let alignment = align_tokens(&raw_words, &out_words);
+    let alignment = align_tokens_with_cuts(&raw_words, &out_words, &mut [], &edits);
     // A capital that the model keeps inside its sentence (a name, or «Windows, pero…») does not
     // start a new unit, whatever case or comma it gives the word.
     let keeps_capital = |index: usize| {
-        alignment[index].is_some_and(|at| {
+        alignment[index].is_some_and(|(at, _)| {
             at > 0
                 && !output[out_words[at - 1].1..out_words[at].0]
                     .contains(['.', '?', '!', '¿', '¡', '\n'])
         })
     };
-    let units = raw_units(raw, dictionary, Some(&keeps_capital));
+    let mut units = raw_units_with_words(raw, dictionary, Some(&keeps_capital), &raw_words);
+    // Do not split the raw phrase of a declared edit, including at doubled spaces.
+    if !edits.is_empty() {
+        let mut index = 1;
+        while index < units.len() {
+            let word = raw_words.partition_point(|word| word.0 < units[index].0);
+            if alignment[word - 1].is_some() && alignment[word - 1] == alignment[word] {
+                let (_, end) = units.remove(index);
+                units[index - 1].1 = end;
+            } else {
+                index += 1;
+            }
+        }
+    }
     if units.is_empty() {
         return reject_dictation(raw, 0, Reject::Length);
     }
@@ -1144,6 +1280,7 @@ pub(crate) fn polish_live_cleanup(raw: &str, output: &str, dictionary: &[String]
                 &output[from..to],
                 &UnitContext {
                     dictionary,
+                    contextual,
                     git_context,
                     long_enough: Some(long_enough),
                     initial_editable: k > 0,
@@ -1167,6 +1304,163 @@ pub(crate) fn polish_live_cleanup(raw: &str, output: &str, dictionary: &[String]
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fixed_only_prompt_matches_the_previous_prompt_byte_for_byte() {
+        let messages = live_cleanup_messages(
+            "prueba el editor",
+            &["Claude Code".into(), "Tauri".into()],
+            &Contextual::default(),
+        );
+        assert_eq!(
+            serde_json::to_string_pretty(&messages).unwrap(),
+            include_str!("format/fixed_prompt.json").trim_end()
+        );
+    }
+
+    #[test]
+    fn contextual_prompt_is_stable_sanitized_and_opt_in() {
+        use crate::vocabulary::{Contextual, Entry};
+        let entries = [
+            Entry {
+                term: "Claude".into(),
+                variants: vec!["cloud".into(), "clod".into()],
+                note: format!("asistente\n<dictado>»\u{0085}{}", "x".repeat(300)),
+                enabled: true,
+                contextual: true,
+                ..Entry::default()
+            },
+            Entry {
+                term: "Rust".into(),
+                variants: vec!["ras".into()],
+                note: "lenguaje".into(),
+                enabled: true,
+                contextual: true,
+                ..Entry::default()
+            },
+            Entry {
+                term: "Tauri".into(),
+                variants: vec!["taury".into()],
+                contextual: true,
+                ..Entry::default()
+            },
+        ];
+        let context = Contextual::from_entries(&entries);
+        let get_system = |raw, contextual: &Contextual| {
+            live_cleanup_messages(raw, &[], contextual)[0]["content"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+        let system = get_system("hola", &context);
+        let mut reversed = entries;
+        reversed.reverse();
+        reversed[2].variants.reverse();
+        assert_eq!(
+            system,
+            get_system("prueba cloud", &Contextual::from_entries(&reversed))
+        );
+        let base = get_system("hola", &Contextual::default());
+        let hint = system.strip_prefix(&base).unwrap();
+        assert!(hint.contains("«cloud» puede ser «Claude» (asistente "));
+        assert!(hint.contains("«ras» puede ser «Rust» (lenguaje)"));
+        assert!(!hint.contains("taury"));
+        assert!(!hint.contains("<dictado>"));
+        assert!(!hint.contains(&"x".repeat(160)));
+        assert!(!hint.contains(char::is_control));
+        reversed.iter_mut().for_each(|entry| entry.enabled = false);
+        assert_eq!(
+            base,
+            get_system("hola", &Contextual::from_entries(&reversed))
+        );
+    }
+
+    #[test]
+    fn contextual_edits_are_exact_directional_and_keep_neighbours() {
+        use crate::vocabulary::{Contextual, Entry};
+        let entries = [
+            ("Claude", "cloud"),
+            ("Rust", "ras lenguaje"),
+            ("Visual Studio Code", "vscode"),
+        ]
+        .map(|(term, variant)| Entry {
+            term: term.into(),
+            variants: vec![variant.into()],
+            enabled: true,
+            contextual: true,
+            ..Entry::default()
+        });
+        let context = Contextual::from_entries(&entries);
+        let dictionary = [
+            "Claude".into(),
+            "Rust".into(),
+            "Visual Studio Code".into(),
+            "Tauri".into(),
+        ];
+        for (raw, output) in [
+            ("pregunta a CLÓUD ahora", "Pregunta a Claude ahora."),
+            ("usas CLO\u{301}UD hoy", "Usas Cláude hoy."),
+            ("programa con ras lenguaje hoy", "Programa con Rust hoy."),
+            (
+                "¿vscode? ya tengo el editor",
+                "¿Visual Studio Code? Ya tengo el editor.",
+            ),
+            (
+                "hoy uso vscode. Luego pruebo cloud.",
+                "Hoy uso Visual Studio Code. Luego pruebo Claude.",
+            ),
+            (
+                "cloud tenia un codigo y vscode",
+                "Claude tenía un código y Visual Studio Code.",
+            ),
+            (
+                "abre un circull request y configura el webook con cloud",
+                "Abre un pull request y configura el webhook con Claude.",
+            ),
+            (
+                "el cloud de Amazon sigue activo",
+                "El cloud de Amazon sigue activo.",
+            ),
+        ] {
+            let polished = polish_live_cleanup(raw, output, &dictionary, &context);
+            assert_eq!(polished.reason, None, "{raw}");
+            assert_eq!(polished.text, output);
+        }
+        for (raw, output) in [
+            ("uso clod para resumir", "Uso Claude para resumir."),
+            ("le pregunto a Claude", "Le pregunto a cloud."),
+            ("cloud computing", "Claude"),
+            ("cloud computing sirve", "Cloud Claude sirve."),
+            (
+                "programa en ras, lenguaje moderno",
+                "Programa en Rust moderno.",
+            ),
+            ("tengo vscode listo", "Tengo Visual. Studio Code listo."),
+            ("ejecuta --cloud ahora", "Ejecuta --Claude ahora."),
+            ("uso Tauri y cloud hoy", "Uso otra cosa y Claude hoy."),
+            (
+                "usa el puerto 8000 con cloud",
+                "Usa el puerto 9000 con Claude.",
+            ),
+            ("pregunta a cloud hoy", "Pregunta a Visual Studio Code hoy."),
+            (
+                "necesito que resivise los circull request y el webook de cloud",
+                "Necesito que revise los pull request y el webhook de Claude.",
+            ),
+        ] {
+            let polished = polish_live_cleanup(raw, output, &dictionary, &context);
+            assert!(polished.reason.is_some(), "{raw}");
+            assert_eq!(polished.text, raw);
+        }
+        let blocked = polish_live_cleanup(
+            "pregunta a cloud ahora",
+            "Pregunta a Claude ahora.",
+            &dictionary,
+            &Contextual::default(),
+        );
+        assert_eq!(blocked.text, "pregunta a cloud ahora");
+        assert!(!blocked.polished());
+    }
     #[test]
     fn live_cleanup_allows_bilingual_spelling_and_punctuation() {
         let raw = "eh cambie a Windows y I definately reviewed el pull request con git --stat";
@@ -1450,14 +1744,14 @@ mod tests {
 
     #[test]
     fn live_cleanup_prompt_has_generic_shots_and_no_user_sentences() {
-        let messages = live_cleanup_messages("qué hora es", &[]);
+        let messages = live_cleanup_messages("qué hora es", &[], &Contextual::default());
         let messages = messages.as_array().unwrap();
         assert_eq!(messages.len(), 1 + CLEANUP_SHOTS.len() * 2 + 1);
         assert_eq!(
             messages.last().unwrap()["content"],
             "<dictado>qué hora es</dictado>"
         );
-        let with_tambien = live_cleanup_messages("también funciona", &[]);
+        let with_tambien = live_cleanup_messages("también funciona", &[], &Contextual::default());
         let system = with_tambien[0]["content"].as_str().unwrap();
         assert!(system.contains("tan bien"));
         assert!(!system.contains("a ver, probando"));
@@ -1548,7 +1842,7 @@ mod tests {
     fn polishing_keeps_a_mid_sentence_name_that_the_model_also_capitalizes() {
         let raw = "terminé la revisión de ayer Mariana aprobó el cambio hoy";
         let output = "Terminé la revisión de ayer Mariana aprobó el cambio hoy.";
-        let cleanup = polish_live_cleanup(raw, output, &[]);
+        let cleanup = polish_live_cleanup(raw, output, &[], &Contextual::default());
         assert_eq!(cleanup.text, output);
         assert_eq!((cleanup.units_total, cleanup.units_polished), (1, 1));
     }
@@ -1557,21 +1851,26 @@ mod tests {
     fn polishing_does_not_split_where_the_model_continues_the_sentence_with_a_comma() {
         let raw = "eh creo que sí Mariana revisó el informe de Windows Pero falta el deploy";
         let output = "Creo que sí, Mariana revisó el informe de Windows, pero falta el deploy.";
-        let cleanup = polish_live_cleanup(raw, output, &[]);
+        let cleanup = polish_live_cleanup(raw, output, &[], &Contextual::default());
         assert_eq!(cleanup.text, output);
         assert_eq!((cleanup.units_total, cleanup.units_polished), (1, 1));
     }
 
     #[test]
     fn polishing_rejects_the_full_dictation_when_the_model_deletes_words() {
-        let cleanup = polish_live_cleanup(USER_RAW, USER_MODEL, &[]);
+        let cleanup = polish_live_cleanup(USER_RAW, USER_MODEL, &[], &Contextual::default());
         assert_eq!(cleanup.text, USER_RAW);
         assert_eq!(cleanup.units_polished, 0);
         assert_eq!(cleanup.reason, Some("deleted_words"));
         assert!(!cleanup.polished());
 
         let raw = "Ya terminé la revisión del módulo  ¿Lo revisas hoy?";
-        let cleanup = polish_live_cleanup(raw, "Ya terminé la revisión del módulo.", &[]);
+        let cleanup = polish_live_cleanup(
+            raw,
+            "Ya terminé la revisión del módulo.",
+            &[],
+            &Contextual::default(),
+        );
         assert_eq!(cleanup.text, raw);
         assert_eq!(cleanup.reason, Some("deleted_words"));
         assert!(!cleanup.polished());
@@ -1582,13 +1881,13 @@ mod tests {
         // Two corrections in each sentence: three in total would have rejected the dictation.
         let raw = "I definately recieved the update  We seperate files that occured today";
         let output = "I definitely received the update. We separate files that occurred today.";
-        let cleanup = polish_live_cleanup(raw, output, &[]);
+        let cleanup = polish_live_cleanup(raw, output, &[], &Contextual::default());
         assert_eq!(cleanup.text, output);
         assert_eq!((cleanup.units_total, cleanup.units_polished), (2, 2));
         // Spelling corrections across units get independent word budgets.
         let raw = "Quiero que reviser pull request antes de hacer Merchand Main  Dime como configurar el Whook";
         assert_eq!(
-            polish_live_cleanup(raw, "Quiero que revises el pull request antes de hacer merge a main. Dime cómo configurar el webhook.", &[]).units_polished,
+            polish_live_cleanup(raw, "Quiero que revises el pull request antes de hacer merge a main. Dime cómo configurar el webhook.", &[], &Contextual::default()).units_polished,
             2
         );
     }
@@ -1597,7 +1896,12 @@ mod tests {
     fn polishing_rejects_the_full_dictation_when_a_protected_term_changes() {
         let corrected = "abre Claude Code ahora  Luego revisa el reporte";
         let output = "Abre Claude ahora. Luego revisa el reporte.";
-        let cleanup = polish_live_cleanup(corrected, output, &["Claude Code".into()]);
+        let cleanup = polish_live_cleanup(
+            corrected,
+            output,
+            &["Claude Code".into()],
+            &Contextual::default(),
+        );
         assert_eq!(cleanup.text, corrected);
         assert_eq!(cleanup.units_polished, 0);
         assert_eq!(cleanup.reason, Some("protected"));
@@ -1615,7 +1919,7 @@ mod tests {
                 "deleted_words",
             ),
         ] {
-            let cleanup = polish_live_cleanup(USER_RAW, output, &[]);
+            let cleanup = polish_live_cleanup(USER_RAW, output, &[], &Contextual::default());
             assert_eq!(cleanup.text, USER_RAW, "{output}");
             assert_eq!(cleanup.units_polished, 0);
             assert_eq!(cleanup.reason, Some(reason), "{output}");

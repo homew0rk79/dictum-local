@@ -563,6 +563,7 @@ async fn process_capture(
         raw_parts.push(transcript.text);
     }
     let (raw, fixed) = correct_transcript(&raw_parts, &entries);
+    let contextual = vocabulary::Contextual::from_entries(&entries);
     if paste_polished {
         let cleanup_started = Instant::now();
         if !publish_live_cleanup(app, &cleanup_ticket, Preview::Pending) {
@@ -576,9 +577,9 @@ async fn process_capture(
             completion = async {
                 if let Some(worker) = incremental {
                     let budget = live_cleanup::TIMEOUT.saturating_sub(stopped_at.elapsed());
-                    worker.finish(&raw, &fixed, dictionary.clone(), budget).await
+                    worker.finish(&raw, &fixed, dictionary.clone(), contextual, budget).await
                 } else {
-                    let result = live_cleanup::clean(&settings.live_cleanup.model, &fixed.text, &dictionary).await;
+                    let result = live_cleanup::clean(&settings.live_cleanup.model, &fixed.text, &dictionary, &contextual).await;
                     Some(Completion::new(result, &fixed.text, &dictionary))
                 }
             } => completion,
@@ -686,6 +687,7 @@ async fn process_capture(
                     settings.live_cleanup.model,
                     text.clone(),
                     dictionary,
+                    contextual,
                 );
             }
             return Ok(LastDictation::new(raw, fixed, text, false, true));
@@ -938,6 +940,7 @@ fn spawn_live_cleanup(
     model: String,
     raw: String,
     dictionary: Vec<String>,
+    contextual: vocabulary::Contextual,
 ) {
     if !publish_live_cleanup(app, &ticket, Preview::Pending) {
         return;
@@ -947,7 +950,7 @@ fn spawn_live_cleanup(
         let result = tokio::select! {
             biased;
             _ = ticket.cancellation.cancelled() => return,
-            result = live_cleanup::clean(&model, &raw, &dictionary) => result,
+            result = live_cleanup::clean(&model, &raw, &dictionary, &contextual) => result,
         };
         let preview = match result {
             Ok(cleanup) => Preview::Ready { text: cleanup.text },
@@ -1366,19 +1369,44 @@ mod tests {
         let (raw, fixed) =
             correct_transcript(&["abre cloud".into(), "code ahora".into()], &entries);
         assert_eq!(raw, "abre cloud code ahora");
-        assert_eq!(fixed, preview(&store, &raw).unwrap());
+        assert_eq!(fixed, preview(&store, &raw).unwrap().fixed);
         assert_eq!(fixed.text, "abre Claude Code ahora");
         assert_eq!(fixed.applied.len(), 1);
         let cleanup = format::polish_live_cleanup(
             &fixed.text,
             "Abre cloud code ahora.",
             &enabled_terms(&entries),
+            &vocabulary::Contextual::default(),
         );
         assert_eq!(cleanup.reason, Some("protected"));
         assert_eq!(cleanup.text, fixed.text);
         assert!(!cleanup.polished());
+        repo::save(
+            &store,
+            &Draft {
+                term: "Claude".into(),
+                variants: vec!["cloud".into()],
+                enabled: true,
+                contextual: true,
+                ..Draft::default()
+            },
+        )
+        .unwrap();
+        let contextual =
+            serde_json::to_value(preview(&store, "cloud code y cloud").unwrap()).unwrap();
+        assert_eq!(contextual["text"], "Claude Code y cloud");
+        assert_eq!(contextual["contextualMatch"], true);
+        let fixed_only = serde_json::to_value(preview(&store, "cloud code").unwrap()).unwrap();
+        assert_eq!(fixed_only["contextualMatch"], false);
+        let entries = repo::list(&store).unwrap();
+        repo::toggle(
+            &store,
+            entries.iter().find(|row| row.term == "Claude").unwrap().id,
+            false,
+        )
+        .unwrap();
         repo::toggle(&store, entry.id, false).unwrap();
-        assert_eq!(preview(&store, &raw).unwrap().text, raw);
+        assert_eq!(preview(&store, &raw).unwrap().fixed.text, raw);
         assert!(enabled_terms(&repo::list(&store).unwrap()).is_empty());
         std::fs::remove_dir_all(dir).unwrap();
     }

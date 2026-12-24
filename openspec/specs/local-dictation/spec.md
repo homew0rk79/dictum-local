@@ -48,6 +48,16 @@ Con el pulido activo el texto (ya corregido por vocabulario) MUST enviarse a Oll
 - WHEN la salida pasa el validador
 - THEN se inserta el pulido y `polished`=true
 
+### Requirement: Variantes de vocabulario contextuales en el pulido
+
+El prompt MUST incluir en orden estable todos los pares contextuales habilitados, aunque la variante no aparezca en el texto. MUST tratar sus valores y notas como datos, delimitar y escapar los valores, y acotar la nota sin saltos de línea ni caracteres de control. Sin pares contextuales, el prompt MUST ser idéntico al de entradas fijas. El validador MUST permitir un par declarado solo en la dirección variante → término y en la posición alineada. MUST conservar las palabras vecinas y las comprobaciones de términos protegidos. El reemplazo declarado MUST quedar fuera del presupuesto de correcciones por unidad.
+
+#### Scenario: Una misma variante con dos sentidos
+- GIVEN «cloud» es una variante contextual de «Claude» y la nota lo describe como asistente de inteligencia artificial
+- WHEN Ollama corrige «pregunta a cloud cómo resumir esto» o conserva «la cloud de Amazon»
+- THEN el validador acepta ambos resultados si pasan las demás comprobaciones
+- AND si el pulido está desactivado, falla o se rechaza, el motor fijo conserva «cloud»
+
 ### Requirement: Pulido incremental de Live con pegado al final
 
 Con Live y el pegado pulido al final activos, el sistema MUST pulir en segundo plano el tramo abierto junto con los nuevos segmentos confirmados por Nemotron. La cápsula MUST seguir mostrando el texto crudo. La última oración MUST seguir abierta hasta recibir más contexto o detener el dictado, aunque el modelo ya le haya puesto punto. El sistema MUST consolidar el resto de las oraciones validadas solo si puede ubicar todos sus límites sin ambigüedad en el texto original. Al detener la grabación MUST aplicar el vocabulario al texto final completo y revalidar las coincidencias del texto corregido y el diccionario antes de reutilizar resultados.
@@ -64,6 +74,12 @@ Con Live y el pegado pulido al final activos, el sistema MUST pulir en segundo p
 - GIVEN la variante «cloud code» abarca dos segmentos confirmados
 - WHEN el vocabulario corrige el texto a «Claude Code»
 - THEN se pule el tramo que contiene el reemplazo entero y se reutilizan las oraciones consolidadas que sigan coincidiendo
+
+#### Scenario: Cambian los datos contextuales al detenerse
+- GIVEN se envió una petición especulativa con un conjunto de pares contextuales y notas
+- WHEN una variante, el término o el significado usado por el prompt cambia
+- THEN se descarta el trabajo especulativo y se usa el conjunto actualizado
+- AND se deja abierto un tramo con un reemplazo de varias palabras cuando el corte no puede establecerse con certeza
 
 #### Scenario: El pulido falla o se cancela
 - GIVEN hay trabajo de pulido incremental pendiente

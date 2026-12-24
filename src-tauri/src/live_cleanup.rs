@@ -7,7 +7,10 @@ use serde_json::{json, Value};
 use tokio_util::sync::CancellationToken;
 
 use crate::format::{live_cleanup_messages, polish_live_cleanup, LiveCleanup};
+use crate::vocabulary::Contextual;
 
+#[cfg(test)]
+mod contextual_comparison;
 mod incremental;
 pub(crate) use incremental::{Completion, Incremental};
 
@@ -72,8 +75,13 @@ impl PreviewState {
 /// Polish `raw` with the local model, sentence by sentence (see `format::polish_live_cleanup`).
 /// An `Err` means the model produced nothing at all; the caller falls back to
 /// `format::finalize_without_model`.
-pub(crate) async fn clean(model: &str, raw: &str, dictionary: &[String]) -> Result<LiveCleanup> {
-    tokio::time::timeout(TIMEOUT, clean_inner(model, raw, dictionary))
+pub(crate) async fn clean(
+    model: &str,
+    raw: &str,
+    dictionary: &[String],
+    contextual: &Contextual,
+) -> Result<LiveCleanup> {
+    tokio::time::timeout(TIMEOUT, clean_inner(model, raw, dictionary, contextual))
         .await
         .context(TIMED_OUT)?
 }
@@ -106,7 +114,12 @@ pub(crate) async fn prepare(model: &str) {
     .await;
 }
 
-async fn clean_inner(model: &str, raw: &str, dictionary: &[String]) -> Result<LiveCleanup> {
+async fn clean_inner(
+    model: &str,
+    raw: &str,
+    dictionary: &[String],
+    contextual: &Contextual,
+) -> Result<LiveCleanup> {
     ensure!(
         !raw.is_empty() && raw.len() <= MAX_INPUT_BYTES,
         "unsupported dictation length"
@@ -117,7 +130,7 @@ async fn clean_inner(model: &str, raw: &str, dictionary: &[String]) -> Result<Li
             .post(format!("{OLLAMA_LOOPBACK}/api/chat"))
             .json(&json!({
                 "model": model,
-                "messages": live_cleanup_messages(raw, dictionary),
+                "messages": live_cleanup_messages(raw, dictionary, contextual),
                 "stream": false,
                 "think": false,
                 "keep_alive": KEEP_ALIVE,
@@ -135,7 +148,7 @@ async fn clean_inner(model: &str, raw: &str, dictionary: &[String]) -> Result<Li
         .pointer("/message/content")
         .and_then(Value::as_str)
         .context("local cleanup returned no text")?;
-    Ok(polish_live_cleanup(raw, output, dictionary))
+    Ok(polish_live_cleanup(raw, output, dictionary, contextual))
 }
 
 fn loopback_client() -> reqwest::ClientBuilder {

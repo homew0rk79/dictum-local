@@ -9,6 +9,8 @@ pub struct Draft {
     pub variants: Vec<String>,
     pub note: String,
     pub enabled: bool,
+    #[serde(default)]
+    pub contextual: bool,
 }
 
 #[derive(Debug, serde::Serialize, thiserror::Error)]
