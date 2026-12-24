@@ -48,6 +48,31 @@ Con el pulido activo el texto (ya corregido por vocabulario) MUST enviarse a Oll
 - WHEN la salida pasa el validador
 - THEN se inserta el pulido y `polished`=true
 
+### Requirement: Pulido incremental de Live con pegado al final
+
+Con Live y el pegado pulido al final activos, el sistema MUST pulir en segundo plano el tramo abierto junto con los nuevos segmentos confirmados por Nemotron. La cápsula MUST seguir mostrando el texto crudo. La última oración MUST seguir abierta hasta recibir más contexto o detener el dictado, aunque el modelo ya le haya puesto punto. El sistema MUST consolidar el resto de las oraciones validadas solo si puede ubicar todos sus límites sin ambigüedad en el texto original. Al detener la grabación MUST aplicar el vocabulario al texto final completo y revalidar las coincidencias del texto corregido y el diccionario antes de reutilizar resultados.
+
+#### Scenario: Pausa y continuación del dictado
+- GIVEN Nemotron confirma un segmento en mitad de una oración
+- WHEN Ollama devuelve un punto al final del tramo o se acumulan más segmentos mientras responde
+- THEN se agrupan los segmentos pendientes y la oración abierta se pule con la continuación
+- AND las oraciones ya consolidadas con contexto a la derecha se reutilizan sin reenviarlas
+- AND al detenerse se pule el tramo abierto junto con la cola pendiente dentro del plazo, o se reutiliza la última respuesta si su entrada coincide exactamente
+- AND si el tramo abierto supera el límite especulativo, se reserva para el pulido final sin cortarlo en una pausa
+
+#### Scenario: Un reemplazo cruza una pausa
+- GIVEN la variante «cloud code» abarca dos segmentos confirmados
+- WHEN el vocabulario corrige el texto a «Claude Code»
+- THEN se pule el tramo que contiene el reemplazo entero y se reutilizan las oraciones consolidadas que sigan coincidiendo
+
+#### Scenario: El pulido falla o se cancela
+- GIVEN hay trabajo de pulido incremental pendiente
+- WHEN una respuesta especulativa se rechaza o falla y se dispone de más contexto
+- THEN se vuelve a intentar con el tramo ampliado
+- AND si el validador rechaza una respuesta que se usaría para la inserción, se inserta el texto corregido completo con polished=false
+- AND un error transitorio permite el intento final dentro del plazo; si el intento falla o vence el plazo, se aplica el formato determinista a todo el texto
+- AND si el usuario cancela, comienza otro dictado o se invalida el permiso de pulido, se cancela el trabajo anterior y sus resultados se descartan
+
 ### Requirement: Última dictación en memoria
 
 El sistema MUST mantener `last_dictation {raw, final, polished, at}` solo en memoria, MUST emitir un evento al actualizarse y MUST NOT persistirla en disco.

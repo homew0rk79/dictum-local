@@ -7,12 +7,14 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
+use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 
 use crate::audio::{AudioDevice, AudioRecorder};
 use crate::focus::{self, FocusedApp};
+#[cfg(test)]
 use crate::format;
-use crate::live_cleanup::{self, Preview, PreviewState, Ticket};
+use crate::live_cleanup::{self, Completion, Incremental, Preview, PreviewState, Ticket};
 use crate::store::{AppSettings, DictionaryTerm, Store};
 use crate::transcribe::{native::NativeProvider, TranscribeError, TranscribeOpts};
 use crate::{autostart, hotkey, inject, vocabulary};
@@ -26,8 +28,7 @@ pub struct AppState {
     pub target_app: Mutex<Option<FocusedApp>>,
     last_dictation: Mutex<Option<LastDictation>>,
     pub last_shortcut: Mutex<Option<Instant>>,
-    pub realtime_final: Mutex<Option<String>>,
-    pub realtime_done: Mutex<Option<tokio::sync::oneshot::Receiver<()>>>,
+    realtime_result: Mutex<Option<RealtimeCapture>>,
     pub realtime_live: Mutex<Option<String>>,
     /// Whether this dictation may type realtime text straight into the focused app. False in
     /// hold-to-talk mode: the user is physically holding the shortcut's modifiers (e.g.
@@ -46,6 +47,16 @@ pub struct AppState {
     live_cleanup: Mutex<PreviewState>,
 }
 
+struct RealtimeFinal {
+    text: String,
+    incremental: Option<Incremental>,
+}
+
+struct RealtimeCapture {
+    epoch: u64,
+    result: oneshot::Receiver<RealtimeFinal>,
+}
+
 impl AppState {
     pub fn new(store: Store) -> Self {
         Self {
@@ -57,8 +68,7 @@ impl AppState {
             target_app: Mutex::new(None),
             last_dictation: Mutex::new(None),
             last_shortcut: Mutex::new(None),
-            realtime_final: Mutex::new(None),
-            realtime_done: Mutex::new(None),
+            realtime_result: Mutex::new(None),
             realtime_live: Mutex::new(None),
             realtime_live_typing: AtomicBool::new(false),
             paste_polished_at_end: AtomicBool::new(false),
@@ -277,15 +287,17 @@ pub fn start(app: &AppHandle, state: &AppState) -> Result<()> {
     if state.audio.is_active() {
         return Ok(());
     }
-    if state.live_cleanup.lock().unwrap().begin() {
+    let (preview_changed, ticket) = {
+        let mut cleanup = state.live_cleanup.lock().unwrap();
+        (cleanup.begin(), cleanup.ticket())
+    };
+    if preview_changed {
         notify_live_cleanup(app);
     }
     *state.operation.lock().unwrap() = CancellationToken::new();
     let settings = state.store.settings()?;
     let target = focus::current();
     *state.target_app.lock().unwrap() = Some(target.clone());
-    *state.realtime_final.lock().unwrap() = None;
-    *state.realtime_done.lock().unwrap() = None;
     *state.realtime_live.lock().unwrap() = None;
     let paste_polished = settings.live_cleanup.enabled && settings.live_cleanup.paste_at_end;
     state
@@ -299,20 +311,36 @@ pub fn start(app: &AppHandle, state: &AppState) -> Result<()> {
         .realtime_live_typing
         .store(live_typing, Ordering::SeqCst);
     let epoch = state.dictation_epoch.fetch_add(1, Ordering::SeqCst) + 1;
+    let mut realtime_result = state.realtime_result.lock().unwrap();
+    *realtime_result = None;
     let live_tx = if settings.realtime.enabled {
         let (tx, rx) = tokio::sync::mpsc::channel(128);
-        let (done_tx, done_rx) = tokio::sync::oneshot::channel();
-        *state.realtime_done.lock().unwrap() = Some(done_rx);
+        let (done_tx, done_rx) = oneshot::channel();
+        *realtime_result = Some(RealtimeCapture {
+            epoch,
+            result: done_rx,
+        });
         let model = settings.realtime.model.clone();
         let realtime_app = app.clone();
         let cancellation = state.operation.lock().unwrap().clone();
+        let cleanup = paste_polished.then_some((settings.live_cleanup.model.clone(), ticket));
         tauri::async_runtime::spawn(async move {
-            run_realtime(realtime_app, model, rx, done_tx, epoch, cancellation).await;
+            run_realtime(
+                realtime_app,
+                model,
+                rx,
+                done_tx,
+                epoch,
+                cancellation,
+                cleanup,
+            )
+            .await;
         });
         Some(tx)
     } else {
         None
     };
+    drop(realtime_result);
     state.audio.start(
         app.clone(),
         settings.microphone_id.as_deref(),
@@ -343,6 +371,7 @@ pub async fn stop_recording(app: AppHandle) -> Result<(), String> {
 }
 
 pub async fn stop_pipeline(app: AppHandle) -> Result<()> {
+    let stopped_at = Instant::now();
     let state = app.state::<AppState>();
     if !state.audio.is_active() {
         return Ok(());
@@ -365,8 +394,14 @@ pub async fn stop_pipeline(app: AppHandle) -> Result<()> {
     {
         return Ok(());
     }
+    let realtime_result = state
+        .realtime_result
+        .lock()
+        .unwrap()
+        .take_if(|capture| capture.epoch == epoch)
+        .map(|capture| capture.result);
     emit(&app, serde_json::json!({"phase": "transcribing"}));
-    let result = process_capture(&app, capture, cleanup_ticket).await;
+    let result = process_capture(&app, capture, cleanup_ticket, realtime_result, stopped_at).await;
     if state.dictation_epoch.load(Ordering::SeqCst) != epoch {
         return Ok(());
     }
@@ -467,6 +502,8 @@ async fn process_capture(
     app: &AppHandle,
     capture: crate::audio::AudioCapture,
     cleanup_ticket: Ticket,
+    realtime_result: Option<oneshot::Receiver<RealtimeFinal>>,
+    stopped_at: Instant,
 ) -> Result<LastDictation> {
     let started = Instant::now();
     let state = app.state::<AppState>();
@@ -489,22 +526,24 @@ async fn process_capture(
         cancellation: cancellation.clone(),
         intonation_questions: settings.realtime.intonation_questions,
     };
-    if settings.realtime.enabled {
-        // Bound the wait for the native final event before falling back to local batch.
-        let done_rx = state.realtime_done.lock().unwrap().take();
-        if let Some(done_rx) = done_rx {
-            let _ = tokio::time::timeout(Duration::from_secs(15), done_rx).await;
-        }
-    }
-    let realtime_text = state
-        .realtime_final
-        .lock()
-        .unwrap()
-        .take()
-        .filter(|_| capture.realtime_complete);
+    let realtime = match realtime_result.filter(|_| settings.realtime.enabled) {
+        Some(done_rx) => tokio::select! {
+            biased;
+            _ = cancellation.cancelled() => return Err(TranscribeError::Cancelled.into()),
+            // Bound the wait for the native final event before falling back to local batch.
+            result = tokio::time::timeout(Duration::from_secs(15), done_rx) => result.ok().and_then(Result::ok),
+        },
+        None => None,
+    }.filter(|_| capture.realtime_complete);
     let mut raw_parts = Vec::new();
-    if let Some(text) = realtime_text.filter(|text| !text.trim().is_empty()) {
+    let mut incremental = None;
+    if let Some(RealtimeFinal {
+        text,
+        incremental: worker,
+    }) = realtime.filter(|result| !result.text.trim().is_empty())
+    {
         raw_parts.push(text);
+        incremental = worker;
     }
     let used_realtime = !raw_parts.is_empty();
     if paste_polished {
@@ -530,20 +569,27 @@ async fn process_capture(
             return Err(TranscribeError::Cancelled.into());
         }
         emit(app, serde_json::json!({"phase": "formatting"}));
-        let result = tokio::select! {
+        let completion = tokio::select! {
             biased;
             _ = cancellation.cancelled() => return Err(TranscribeError::Cancelled.into()),
             _ = cleanup_ticket.cancellation.cancelled() => return Err(TranscribeError::Cancelled.into()),
-            result = live_cleanup::clean(&settings.live_cleanup.model, &fixed.text, &dictionary) => result,
+            completion = async {
+                if let Some(worker) = incremental {
+                    let budget = live_cleanup::TIMEOUT.saturating_sub(stopped_at.elapsed());
+                    worker.finish(&raw, &fixed, dictionary.clone(), budget).await
+                } else {
+                    let result = live_cleanup::clean(&settings.live_cleanup.model, &fixed.text, &dictionary).await;
+                    Some(Completion::new(result, &fixed.text, &dictionary))
+                }
+            } => completion,
         };
-        // If Ollama is unavailable, use deterministic formatting on the corrected transcript.
-        let (cleanup, failure) = match result {
-            Ok(cleanup) => (cleanup, None),
-            Err(error) => (
-                format::finalize_without_model(&fixed.text, &dictionary),
-                Some(live_cleanup::failure_code(&error)),
-            ),
-        };
+        let Completion {
+            cleanup,
+            failure,
+            reused,
+            repolished,
+            after_stop,
+        } = completion.ok_or(TranscribeError::Cancelled)?;
         let polished = cleanup.polished();
         let (units_total, units_polished) = (cleanup.units_total, cleanup.units_polished);
         let reject_reason = failure.or(cleanup.reason).unwrap_or("none");
@@ -584,8 +630,13 @@ async fn process_capture(
             None => may_insert && inject::type_only(&text).is_ok(),
         };
         if std::env::var_os("DICTUM_LOCAL_TIMINGS").is_some() {
+            let stop_to_insert_ms = if inserted {
+                stopped_at.elapsed().as_millis() as i64
+            } else {
+                -1
+            };
             eprintln!(
-                "local dictation: realtime={used_realtime} recognize_ms={} cleanup_ms={cleanup_ms} polished={polished} units_total={units_total} units_polished={units_polished} reject_reason={reject_reason} target_focused={target_focused} modifiers_released={modifiers_released} inserted={inserted}",
+                "local dictation: realtime={used_realtime} recognize_ms={} cleanup_ms={cleanup_ms} polished={polished} units_total={units_total} units_polished={units_polished} pieces_reused={reused} pieces_repolished={repolished} pieces_after_stop={after_stop} stop_to_insert_ms={stop_to_insert_ms} reject_reason={reject_reason} target_focused={target_focused} modifiers_released={modifiers_released} inserted={inserted}",
                 cleanup_started.duration_since(started).as_millis(),
             );
         }
@@ -599,7 +650,9 @@ async fn process_capture(
         } else {
             Preview::Unpasted { text: text.clone() }
         };
-        publish_live_cleanup(app, &cleanup_ticket, preview);
+        if !publish_live_cleanup(app, &cleanup_ticket, preview) {
+            return Err(TranscribeError::Cancelled.into());
+        }
         if !inserted && !text.is_empty() {
             // The user switched windows while we were processing: never type into whatever
             // has focus now, but leave the text on the clipboard so Ctrl+V recovers it.
@@ -741,9 +794,10 @@ async fn run_realtime(
     app: AppHandle,
     model: String,
     mut audio_rx: tokio::sync::mpsc::Receiver<Vec<i16>>,
-    done: tokio::sync::oneshot::Sender<()>,
+    mut done: oneshot::Sender<RealtimeFinal>,
     epoch: u64,
     cancellation: CancellationToken,
+    cleanup: Option<(String, Ticket)>,
 ) {
     use crate::transcribe::realtime::{RealtimeEvent, RealtimeSession};
 
@@ -759,15 +813,17 @@ async fn run_realtime(
                 == epoch
     };
     let initial_settings = app.state::<AppState>().store.settings().unwrap_or_default();
+    let entries = vocabulary::repo::list(&app.state::<AppState>().store).unwrap_or_default();
+    let dictionary = enabled_terms(&entries);
     let options = TranscribeOpts {
         model,
         language: (initial_settings.language != "auto").then_some(initial_settings.language),
-        biasing: vocabulary::repo::list(&app.state::<AppState>().store)
-            .map(|entries| enabled_terms(&entries))
-            .unwrap_or_default(),
+        biasing: dictionary.clone(),
         cancellation: cancellation.clone(),
         intonation_questions: initial_settings.realtime.intonation_questions,
     };
+    let mut incremental = cleanup
+        .map(|(model, ticket)| Incremental::new(model, entries, dictionary, ticket.cancellation));
     let model_dir = app.state::<AppState>().store.model_dir();
     let mut finished = false;
     let error = match RealtimeSession::native(&options, &model_dir) {
@@ -777,6 +833,7 @@ async fn run_realtime(
             loop {
                 tokio::select! {
                     _ = cancellation.cancelled() => return,
+                    _ = done.closed() => return,
                     audio = audio_rx.recv(), if !finished => match audio {
                         Some(samples) => { let _ = tx.send(samples).await; }
                         None => { let _ = tx.send(Vec::new()).await; finished = true; }
@@ -784,24 +841,28 @@ async fn run_realtime(
                     event = events.recv() => {
                         if !owns_dictation(&app) { return; }
                         let state = app.state::<AppState>();
-                        match event {
-                            Some(RealtimeEvent::Partial(text) | RealtimeEvent::Committed(text)) => {
-                                if state.realtime_live_typing.load(Ordering::SeqCst) {
-                                    append_realtime_text(&state, &text);
+                        let text = match event {
+                            Some(RealtimeEvent::Partial(text)) => text,
+                            Some(RealtimeEvent::Committed { text, segment }) => {
+                                if let Some(worker) = &mut incremental {
+                                    worker.commit(segment);
                                 }
-                                emit(&app, serde_json::json!({"phase": "listening", "text": text}));
+                                text
                             }
                             Some(RealtimeEvent::Final(text)) => {
                                 if state.realtime_live_typing.load(Ordering::SeqCst) {
                                     append_realtime_text(&state, &text);
                                 }
-                                *state.realtime_final.lock().unwrap() = Some(text);
-                                let _ = done.send(());
+                                let _ = done.send(RealtimeFinal { text, incremental });
                                 return;
                             }
                             Some(RealtimeEvent::Error(reason)) => break Some(reason),
                             None => break None,
+                        };
+                        if state.realtime_live_typing.load(Ordering::SeqCst) {
+                            append_realtime_text(&state, &text);
                         }
+                        emit(&app, serde_json::json!({"phase": "listening", "text": text}));
                     }
                 }
             }
@@ -818,7 +879,6 @@ async fn run_realtime(
             }),
         );
     }
-    let _ = done.send(());
 }
 
 #[tauri::command]

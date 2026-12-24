@@ -541,16 +541,20 @@ pub fn segment_tones(
 pub fn join_segments(segments: &[Segment], questions: bool) -> String {
     segments
         .iter()
-        .map(|segment| {
-            if questions {
-                apply_tones(segment.text.trim(), &segment.tones)
-            } else {
-                segment.text.trim().to_string()
-            }
-        })
+        .map(|segment| segment.render(questions))
         .filter(|text| !text.is_empty())
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+impl Segment {
+    pub(super) fn render(&self, questions: bool) -> String {
+        if questions {
+            apply_tones(self.text.trim(), &self.tones)
+        } else {
+            self.text.trim().to_string()
+        }
+    }
 }
 
 #[cfg(test)]

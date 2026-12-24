@@ -90,7 +90,7 @@ El comando `test_vocabulary(text)` MUST invocar `vocabulary::apply` con las entr
 
 ### Requirement: Integración en el pipeline
 
-El reemplazo MUST aplicarse al texto final crudo antes del pulido con Ollama y antes de insertar. El texto crudo MUST conservarse sin modificar en `last_dictation`. Los términos canónicos habilitados MUST seguir enviándose al prompt de Ollama, al check `Protected` y al prompt de Whisper. El reemplazo MUST funcionar con Parakeet, Nemotron y Whisper. En Live, los parciales MUST seguir siendo solo de anexado y el reemplazo MUST aplicarse únicamente al texto final.
+El reemplazo MUST aplicarse al texto final crudo antes del pulido con Ollama y antes de insertar. El texto crudo MUST conservarse sin modificar en `last_dictation`. Los términos canónicos habilitados MUST seguir enviándose al prompt de Ollama, al check `Protected` y al prompt de Whisper. El reemplazo MUST funcionar con Parakeet, Nemotron y Whisper. En Live, los parciales MUST seguir siendo solo de anexado. El pulido en segundo plano MAY corregir segmentos confirmados con el mismo motor, siempre que al detenerse se apliquen los reemplazos al texto final completo.
 
 #### Scenario: Crudo preservado
 - GIVEN dictado crudo "abre cloud code"

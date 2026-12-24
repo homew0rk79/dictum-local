@@ -3,7 +3,11 @@ use tokio::sync::mpsc;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RealtimeEvent {
     Partial(String),
-    Committed(String),
+    /// Cumulative raw captions, plus the latest endpoint as it will appear in Final.
+    Committed {
+        text: String,
+        segment: String,
+    },
     Final(String),
     Error(String),
 }

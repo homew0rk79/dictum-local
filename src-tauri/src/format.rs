@@ -841,6 +841,14 @@ fn align_tokens(
     raw_words: &[(usize, usize, String)],
     out_words: &[(usize, usize, String)],
 ) -> Vec<Option<usize>> {
+    align_tokens_with_cuts(raw_words, out_words, &mut [])
+}
+
+fn align_tokens_with_cuts(
+    raw_words: &[(usize, usize, String)],
+    out_words: &[(usize, usize, String)],
+    cuts: &mut [(usize, usize)],
+) -> Vec<Option<usize>> {
     let mut result = vec![None; raw_words.len()];
     let source: Vec<(usize, String)> = raw_words
         .iter()
@@ -867,6 +875,38 @@ fn align_tokens(
             };
         }
     }
+    if !cuts.is_empty() {
+        // Each reachable cell lies on an optimal alignment. A column with several
+        // possible raw cuts cannot establish a unique sentence boundary.
+        let mut row = vec![false; width];
+        let mut next = vec![false; width];
+        row[0] = true;
+        for i in 0..=n {
+            for j in 0..=m {
+                if !row[j] {
+                    continue;
+                }
+                let (first, last) = &mut cuts[j];
+                *first = (*first).min(i);
+                *last = i;
+                let score = table[i * width + j];
+                if i < n && score == table[(i + 1) * width + j] {
+                    next[j] = true;
+                }
+                if j < m {
+                    if score == table[i * width + j + 1] {
+                        row[j + 1] = true;
+                    }
+                    if i < n && source[i].1 == target[j] {
+                        next[j + 1] = true;
+                    }
+                }
+            }
+            std::mem::swap(&mut row, &mut next);
+            next.fill(false);
+        }
+    }
+
     let (mut i, mut j) = (0, 0);
     while i < n && j < m {
         if source[i].1 == target[j] {
@@ -880,6 +920,48 @@ fn align_tokens(
         }
     }
     result
+}
+
+/// End offsets in the source and start offsets of the next validated sentence.
+/// Keep the entire span open if any boundary lacks two adjacent, unambiguous anchors.
+pub(crate) fn settled_sentence_ends(raw: &str, output: &str) -> Vec<(usize, usize)> {
+    let sentences = split_sentences(output);
+    if sentences.len() < 2 {
+        return Vec::new();
+    }
+
+    let raw_words = word_tokens(raw);
+    let out_words = word_tokens(output);
+    let mut cuts = vec![(usize::MAX, 0); out_words.len() + 1];
+    let alignment = align_tokens_with_cuts(&raw_words, &out_words, &mut cuts);
+    let ends: Option<Vec<_>> = sentences
+        .windows(2)
+        .map(|pair| {
+            let output_end = pair[1].0;
+            let right = out_words.partition_point(|word| word.0 < output_end);
+            let (first, last) = cuts[right];
+            if first != last || right == 0 || right == out_words.len() {
+                return None;
+            }
+            let left_raw = alignment.iter().position(|&word| word == Some(right - 1))?;
+            if alignment.get(left_raw + 1) != Some(&Some(right)) {
+                return None;
+            }
+            let gap_start = raw_words[left_raw].1;
+            let gap = &raw[gap_start..raw_words[left_raw + 1].0];
+            let (left, right) = gap.rsplit_once(char::is_whitespace)?;
+            if !left
+                .trim_end()
+                .chars()
+                .all(|ch| matches!(ch, '.' | '!' | '?'))
+                || !right.chars().all(|ch| matches!(ch, '¿' | '¡'))
+            {
+                return None;
+            }
+            Some((gap_start + left.trim_end().len(), output_end))
+        })
+        .collect();
+    ends.unwrap_or_default()
 }
 
 /// Matched words of one raw unit: the output words it spans and the raw words left unmatched
