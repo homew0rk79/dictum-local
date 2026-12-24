@@ -1,4 +1,4 @@
-use std::{future::Future, ops::Range, sync::Arc, time::Duration};
+use std::{future::Future, sync::Arc, time::Duration};
 
 use anyhow::Result;
 use tokio::{
@@ -8,7 +8,10 @@ use tokio::{
 use tokio_util::sync::CancellationToken;
 
 use super::{clean, failure_code, LiveCleanup, MAX_INPUT_BYTES, TIMEOUT};
-use crate::{format::finalize_without_model, vocabulary};
+use crate::{
+    format::{finalize_without_model, settled_sentence_ends},
+    vocabulary,
+};
 
 pub(crate) struct Completion {
     pub(crate) cleanup: LiveCleanup,
@@ -39,25 +42,42 @@ impl Completion {
     }
 }
 
+/// Stop speculative work on unusually long open sentences. The final pass can still
+/// use the full input limit, and no word boundary is invented to shorten a request.
+const MAX_SPECULATIVE_BYTES: usize = 2_048;
+
 /// Owned by one realtime session. Dropping it also stops its HTTP work.
 pub(crate) struct Incremental {
     commits: Option<mpsc::UnboundedSender<String>>,
     finish: Option<oneshot::Sender<Finish>>,
     worker: JoinHandle<Option<Completion>>,
-    prefix: String,
-    ends: Vec<usize>,
+    queued_bytes: usize,
 }
 
 struct Finish {
-    text: String,
+    raw: String,
+    corrected: vocabulary::Outcome,
     dictionary: Arc<[String]>,
-    pieces: Vec<Piece>,
+    had_commits: bool,
 }
 
-struct Piece {
-    range: Range<usize>,
-    cached_at: Option<usize>,
-    committed: bool,
+#[derive(Default)]
+struct Speculation {
+    raw: String,
+    settled: Vec<Settled>,
+    latest: Option<Latest>,
+}
+
+struct Settled {
+    raw_end: usize,
+    input: String,
+    output: String,
+}
+
+struct Latest {
+    settled_before: usize,
+    input: String,
+    cleanup: LiveCleanup,
 }
 
 impl Incremental {
@@ -97,24 +117,38 @@ impl Incremental {
                 biased;
                 _ = cancellation.cancelled() => None,
                 result = async {
-                    let mut cache = Vec::new();
-                    let mut failed = false;
+                    let mut state = Speculation::default();
                     let request = loop {
                         tokio::select! {
                             biased;
                             request = &mut finishing => break request.ok()?,
-                            Some(raw) = pending.recv(), if !failed => {
-                                let text = vocabulary::apply(&raw, &entries).text;
-                                let result = polish(text.clone(), dictionary.clone()).await;
-                                failed = result.as_ref().map_or(true, |cleanup| cleanup.reason.is_some());
-                                cache.push((text, result));
+                            Some(raw) = pending.recv() => {
+                                state.append(&raw);
+                                while let Ok(raw) = pending.try_recv() {
+                                    state.append(&raw);
+                                }
+                                let corrected = vocabulary::apply(&state.raw, &entries);
+                                let (count, end) = state.matching_prefix(&corrected);
+                                state.settled.truncate(count);
+                                let input = corrected.text[end..].trim_start();
+                                if input.is_empty() || input.len() > MAX_SPECULATIVE_BYTES {
+                                    continue;
+                                }
+                                state.latest = None;
+                                if let Ok(cleanup) = polish(input.to_owned(), dictionary.clone()).await {
+                                    state.record(&corrected, input, cleanup);
+                                }
                             }
                         }
                     };
-                    if request.dictionary != dictionary {
-                        cache.clear();
+                    if request.dictionary != dictionary
+                        || !request.raw.strip_prefix(&state.raw).is_some_and(|tail| {
+                            state.raw.is_empty() || tail.is_empty() || tail.starts_with(char::is_whitespace)
+                        })
+                    {
+                        state = Speculation::default();
                     }
-                    Some(request.resolve(cache, polish).await)
+                    Some(request.resolve(state, polish).await)
                 } => result,
             }
         });
@@ -122,29 +156,23 @@ impl Incremental {
             commits: Some(commits),
             finish: Some(finish),
             worker,
-            prefix: String::new(),
-            ends: Vec::new(),
+            queued_bytes: 0,
         }
     }
 
-    /// The recognizer only enqueues confirmed segments. Bound the queued input by the
-    /// existing whole-dictation size limit, keeping any remaining text for the final pass.
     pub(crate) fn commit(&mut self, text: String) {
         let Some(commits) = &self.commits else { return };
-        let space = usize::from(!self.prefix.is_empty());
-        if self.prefix.len() + space + text.len() > MAX_INPUT_BYTES {
-            self.commits = None;
-            return;
-        }
+        let text = text.trim();
         if text.is_empty() {
             return;
         }
-        if space != 0 {
-            self.prefix.push(' ');
+        let size = self.queued_bytes + usize::from(self.queued_bytes != 0) + text.len();
+        if size > MAX_INPUT_BYTES {
+            self.commits = None;
+            return;
         }
-        self.prefix.push_str(&text);
-        self.ends.push(self.prefix.len());
-        let _ = commits.send(text);
+        self.queued_bytes = size;
+        let _ = commits.send(text.to_owned());
     }
 
     pub(crate) async fn finish(
@@ -160,9 +188,13 @@ impl Incremental {
             return Some(failure(anyhow::anyhow!("unsupported dictation length")));
         }
         let request = Finish {
-            text: text.clone(),
+            raw: raw.to_owned(),
+            corrected: vocabulary::Outcome {
+                text: text.clone(),
+                applied: corrected.applied.clone(),
+            },
             dictionary: dictionary.clone().into(),
-            pieces: self.pieces(raw, corrected),
+            had_commits: self.queued_bytes != 0,
         };
         let _ = self.finish.take()?.send(request);
         match tokio::time::timeout(budget.min(TIMEOUT), &mut self.worker).await {
@@ -170,46 +202,6 @@ impl Incremental {
             Ok(Err(err)) => Some(failure(err.into())),
             Err(_) => Some(failure(anyhow::anyhow!(super::TIMED_OUT))),
         }
-    }
-
-    fn pieces(&self, raw: &str, corrected: &vocabulary::Outcome) -> Vec<Piece> {
-        let mut pieces = Vec::new();
-        let mut start = 0;
-        let mut first = 0;
-        if raw == self.prefix
-            || raw
-                .strip_prefix(&self.prefix)
-                .is_some_and(|tail| tail.starts_with(' '))
-        {
-            let mut edits = corrected.applied.iter().peekable();
-            let (mut removed, mut added) = (0, 0);
-            for (index, &end) in self.ends.iter().enumerate() {
-                while let Some(edit) = edits.next_if(|edit| edit.end <= end) {
-                    removed += edit.end - edit.start;
-                    added += edit.to.len();
-                }
-                // A replacement can span a pause. Its canonical term must stay whole.
-                if edits.peek().is_some_and(|edit| edit.start < end) {
-                    continue;
-                }
-                let end = end - removed + added;
-                pieces.push(Piece {
-                    range: start..end,
-                    cached_at: (first == index).then_some(index),
-                    committed: true,
-                });
-                start = end + 1;
-                first = index + 1;
-            }
-        }
-        if start < corrected.text.len() {
-            pieces.push(Piece {
-                range: start..corrected.text.len(),
-                cached_at: None,
-                committed: first < self.ends.len(),
-            });
-        }
-        pieces
     }
 }
 
@@ -219,91 +211,148 @@ impl Drop for Incremental {
     }
 }
 
+/// Translate only offsets outside replacements, keeping a canonical term indivisible.
+fn translate_end(end: usize, edits: &[vocabulary::Applied], to_raw: bool) -> Option<usize> {
+    let (mut raw, mut corrected) = (0, 0);
+    for edit in edits {
+        let start = corrected + (edit.start - raw);
+        let stop = start + edit.to.len();
+        let (from, to, target) = if to_raw {
+            (start, stop, edit.start)
+        } else {
+            (edit.start, edit.end, start)
+        };
+        if end <= from {
+            return Some(target - (from - end));
+        }
+        if end < to {
+            return None;
+        }
+        raw = edit.end;
+        corrected = stop;
+    }
+    let (from, to) = if to_raw {
+        (corrected, raw)
+    } else {
+        (raw, corrected)
+    };
+    Some(to + (end - from))
+}
+
+impl Speculation {
+    fn append(&mut self, raw: &str) {
+        if !self.raw.is_empty() {
+            self.raw.push(' ');
+        }
+        self.raw.push_str(raw);
+    }
+
+    fn matching_prefix(&self, corrected: &vocabulary::Outcome) -> (usize, usize) {
+        let mut start = 0;
+        for (i, piece) in self.settled.iter().enumerate() {
+            let end = translate_end(piece.raw_end, &corrected.applied, false);
+            let Some(end) = end.filter(|&end| {
+                corrected
+                    .text
+                    .get(start..end)
+                    .is_some_and(|input| input.trim_start() == piece.input)
+                    && corrected
+                        .text
+                        .get(end..)
+                        .is_some_and(|tail| tail.starts_with(char::is_whitespace))
+            }) else {
+                return (i, start);
+            };
+            start = end;
+        }
+        (self.settled.len(), start)
+    }
+
+    fn record(&mut self, corrected: &vocabulary::Outcome, input: &str, cleanup: LiveCleanup) {
+        let settled_before = self.settled.len();
+        if cleanup.reason.is_none() {
+            let offset = corrected.text.len() - input.len();
+            let mut start = 0;
+            let mut output_start = 0;
+            let pieces: Option<Vec<_>> = settled_sentence_ends(input, &cleanup.text)
+                .into_iter()
+                .map(|(end, output_end)| {
+                    let raw_end = translate_end(offset + end, &corrected.applied, true)?;
+                    let piece = Settled {
+                        raw_end,
+                        input: input[start..end].trim_start().to_owned(),
+                        output: cleanup.text[output_start..output_end].to_owned(),
+                    };
+                    start = end;
+                    output_start = output_end;
+                    Some(piece)
+                })
+                .collect();
+            if let Some(pieces) = pieces {
+                self.settled.extend(pieces);
+            }
+        }
+        self.latest = Some(Latest {
+            settled_before,
+            input: input.to_owned(),
+            cleanup,
+        });
+    }
+}
+
 impl Finish {
-    async fn resolve<F, Fut>(
-        self,
-        cache: Vec<(String, Result<LiveCleanup>)>,
-        mut polish: F,
-    ) -> Completion
+    async fn resolve<F, Fut>(self, state: Speculation, mut polish: F) -> Completion
     where
         F: FnMut(String, Arc<[String]>) -> Fut,
         Fut: Future<Output = Result<LiveCleanup>>,
     {
-        let Self {
-            text,
-            dictionary,
-            pieces,
-        } = self;
-        let cached = |piece: &Piece| {
-            let (input, result) = cache.get(piece.cached_at?)?;
-            (input == &text[piece.range.clone()]).then_some(result)
-        };
-        let original = |reason| LiveCleanup {
-            text: text.clone(),
-            units_total: finalize_without_model(&text, &dictionary).units_total,
-            units_polished: 0,
-            reason,
-        };
-        // Only results validated against the exact final input count, including rejections.
-        for result in pieces
-            .iter()
-            .filter_map(cached)
-            .filter_map(|result| result.as_ref().ok())
-        {
-            if result.reason.is_some() {
-                return Completion::new(Ok(original(result.reason)), &text, &dictionary);
+        let (mut count, end) = state.matching_prefix(&self.corrected);
+        let text = &self.corrected.text;
+        let dictionary = &self.dictionary;
+        // The most recent validated response may cover sentences it just settled.
+        // Reuse that entire response only if its original input still matches exactly.
+        let latest = state.latest.filter(|latest| {
+            if latest.settled_before > count {
+                return false;
             }
+            let start = latest
+                .settled_before
+                .checked_sub(1)
+                .map_or(Some(0), |index| {
+                    translate_end(state.settled[index].raw_end, &self.corrected.applied, false)
+                });
+            start.is_some_and(|start| text[start..].trim_start() == latest.input)
+        });
+        let (result, after_stop) = match latest {
+            Some(latest) => {
+                count = latest.settled_before;
+                (Ok(latest.cleanup), 0)
+            }
+            None => (
+                polish(text[end..].trim_start().to_owned(), dictionary.clone()).await,
+                1,
+            ),
+        };
+        let mut completion = Completion::new(result, text, dictionary);
+        completion.after_stop = after_stop;
+        completion.repolished = after_stop * usize::from(self.had_commits);
+        if completion.failure.is_some() {
+            return completion;
         }
-        let mut completion = Completion::new(
-            Ok(LiveCleanup {
-                text: String::new(),
-                units_total: 0,
-                units_polished: 0,
-                reason: None,
-            }),
-            &text,
-            &dictionary,
-        );
-        let mut remaining = pieces.iter().peekable();
-        while let Some(piece) = remaining.next() {
-            let result = if let Some(result) = cached(piece) {
-                completion.reused += 1;
-                match result {
-                    Ok(cleanup) => Ok(cleanup.clone()),
-                    Err(err) => Err(failure_code(err)),
-                }
-            } else {
-                // Make one request for consecutive missing pieces, including the open tail.
-                let (mut end, mut committed) = (piece.range.end, piece.committed);
-                while let Some(next) = remaining.next_if(|next| cached(next).is_none()) {
-                    end = next.range.end;
-                    committed |= next.committed;
-                }
-                completion.after_stop += 1;
-                completion.repolished += usize::from(committed);
-                polish(text[piece.range.start..end].to_owned(), dictionary.clone())
-                    .await
-                    .map_err(|err| failure_code(&err))
-            };
-            match result {
-                Ok(cleanup) if cleanup.reason.is_some() => {
-                    completion.cleanup = original(cleanup.reason);
-                    break;
-                }
-                Ok(cleanup) => {
-                    if !completion.cleanup.text.is_empty() {
-                        completion.cleanup.text.push(' ');
-                    }
-                    completion.cleanup.text.push_str(&cleanup.text);
-                    completion.cleanup.units_total += cleanup.units_total;
-                    completion.cleanup.units_polished += cleanup.units_polished;
-                }
-                Err(code) => {
-                    completion.cleanup = finalize_without_model(&text, &dictionary);
-                    completion.failure = Some(code);
-                    break;
-                }
-            }
+        if completion.cleanup.reason.is_some() {
+            completion.cleanup.text = text.clone();
+            completion.cleanup.units_total = finalize_without_model(text, dictionary).units_total;
+            return completion;
+        }
+        completion.reused = count + usize::from(after_stop == 0);
+        if count != 0 {
+            let prefix: String = state.settled[..count]
+                .iter()
+                .map(|piece| piece.output.as_str())
+                .collect();
+            completion.cleanup.text.insert_str(0, &prefix);
+            completion.cleanup.units_total += count;
+            completion.cleanup.units_polished += count;
         }
         completion
     }

@@ -50,24 +50,27 @@ Con el pulido activo el texto (ya corregido por vocabulario) MUST enviarse a Oll
 
 ### Requirement: Pulido incremental de Live con pegado al final
 
-Con Live y el pegado pulido al final activos, el sistema MUST pulir secuencialmente los segmentos confirmados por Nemotron en segundo plano. La cápsula MUST seguir mostrando el texto crudo. Al detener la grabación, el sistema MUST corregir el texto final completo con el motor de vocabulario antes de reutilizar un segmento. Solo MUST reutilizar resultados cuyo texto corregido y diccionario coincidan con los de esa parte del resultado final. Los reemplazos de vocabulario MUST poder cruzar los límites entre segmentos.
+Con Live y el pegado pulido al final activos, el sistema MUST pulir en segundo plano el tramo abierto junto con los nuevos segmentos confirmados por Nemotron. La cápsula MUST seguir mostrando el texto crudo. La última oración MUST seguir abierta hasta recibir más contexto o detener el dictado, aunque el modelo ya le haya puesto punto. El sistema MUST consolidar el resto de las oraciones validadas solo si puede ubicar todos sus límites sin ambigüedad en el texto original. Al detener la grabación MUST aplicar el vocabulario al texto final completo y revalidar las coincidencias del texto corregido y el diccionario antes de reutilizar resultados.
 
 #### Scenario: Pausa y continuación del dictado
-- GIVEN Nemotron confirma un segmento mientras sigue la grabación
-- WHEN Ollama tarda en responder y el usuario sigue hablando
-- THEN el audio y los subtítulos siguen su curso
-- AND al detenerse se aprovechan las piezas válidas, se pule el texto restante con un límite de tiempo y se inserta un único resultado
+- GIVEN Nemotron confirma un segmento en mitad de una oración
+- WHEN Ollama devuelve un punto al final del tramo o se acumulan más segmentos mientras responde
+- THEN se agrupan los segmentos pendientes y la oración abierta se pule con la continuación
+- AND las oraciones ya consolidadas con contexto a la derecha se reutilizan sin reenviarlas
+- AND al detenerse se pule el tramo abierto junto con la cola pendiente dentro del plazo, o se reutiliza la última respuesta si su entrada coincide exactamente
+- AND si el tramo abierto supera el límite especulativo, se reserva para el pulido final sin cortarlo en una pausa
 
 #### Scenario: Un reemplazo cruza una pausa
 - GIVEN la variante «cloud code» abarca dos segmentos confirmados
-- WHEN el vocabulario corrige el texto final a «Claude Code»
-- THEN se pule de nuevo la parte afectada con el término completo y se reutilizan las demás piezas que coincidan
+- WHEN el vocabulario corrige el texto a «Claude Code»
+- THEN se pule el tramo que contiene el reemplazo entero y se reutilizan las oraciones consolidadas que sigan coincidiendo
 
 #### Scenario: El pulido falla o se cancela
 - GIVEN hay trabajo de pulido incremental pendiente
-- WHEN el validador rechaza una pieza que coincide con el texto final
-- THEN se inserta el texto corregido completo con `polished=false`
-- AND si Ollama falla o vence el plazo se aplica el formato determinista a todo el texto
+- WHEN una respuesta especulativa se rechaza o falla y se dispone de más contexto
+- THEN se vuelve a intentar con el tramo ampliado
+- AND si el validador rechaza una respuesta que se usaría para la inserción, se inserta el texto corregido completo con polished=false
+- AND un error transitorio permite el intento final dentro del plazo; si el intento falla o vence el plazo, se aplica el formato determinista a todo el texto
 - AND si el usuario cancela, comienza otro dictado o se invalida el permiso de pulido, se cancela el trabajo anterior y sus resultados se descartan
 
 ### Requirement: Última dictación en memoria
