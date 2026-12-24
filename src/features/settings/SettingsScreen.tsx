@@ -65,6 +65,10 @@ export function SettingsScreen({ initial, devices, theme, onTheme, onSaved }: {
         })} />
         <Toggle label={t("settings.polish")} checked={liveCleanup.enabled}
           onChange={enabled => patch({ liveCleanup: { ...liveCleanup, enabled, pasteAtEnd: enabled } })} />
+        <Toggle label={t("settings.inlineDraft")} description={t("settings.inlineDraftHint")}
+          checked={realtime.enabled && (!liveCleanup.enabled || liveCleanup.inlineDraft)}
+          disabled={!realtime.enabled || !liveCleanup.enabled}
+          onChange={inlineDraft => patch({ liveCleanup: { ...liveCleanup, inlineDraft } })} />
         <Toggle label={t("settings.prosody")} checked={realtime.intonationQuestions} disabled={!realtime.enabled}
           onChange={intonationQuestions => patch({ realtime: { ...realtime, intonationQuestions } })} />
         <Toggle label={t("settings.boost")} checked={settings.whisperMode} onChange={whisperMode => patch({ whisperMode })} />

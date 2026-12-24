@@ -23,6 +23,11 @@ export const catalog = {
   "settings.live": { es: "Modo Live", en: "Live mode" },
   "settings.liveMissing": { es: "Instala Nemotron en Modelos antes de activar Live.", en: "Install Nemotron in Models before enabling Live." },
   "settings.polish": { es: "Pulido local con Ollama", en: "Local cleanup with Ollama" },
+  "settings.inlineDraft": { es: "Escribir el borrador mientras hablo", en: "Type the draft while I speak" },
+  "settings.inlineDraftHint": {
+    es: "Con Live, el texto aparece donde está el cursor y se reemplaza por la versión pulida al terminar. Si la app no permite reemplazarlo, el borrador se queda y la versión pulida se copia al portapapeles.",
+    en: "With Live, text appears at the cursor and is replaced with the cleaned-up version when you stop. If the app doesn't allow that, the draft stays and the cleaned-up version is copied to the clipboard.",
+  },
   "settings.prosody": { es: "Preguntas por entonación ¿?", en: "Detect questions by intonation" },
   "settings.boost": { es: "Amplificar voz baja", en: "Amplify quiet speech" },
   "settings.system": { es: "Sistema", en: "System" },

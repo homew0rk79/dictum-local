@@ -53,6 +53,7 @@ it("shows the Live partial between meter updates without displaying final text",
   act(() => bridge.handler?.({ phase: "listening", level: 0.2, text: "Draft in the editor" }));
   expect(bars.at(-1)).toHaveStyle({ height: "34px" });
   expect(screen.getByText("Draft in the editor")).toBeVisible();
+  expect(container.querySelector(".signal-audio")).toHaveClass("has-partial");
 
   act(() => bridge.handler?.({ phase: "listening", level: 0 }));
   expect(screen.getByText("Draft in the editor")).toBeVisible();

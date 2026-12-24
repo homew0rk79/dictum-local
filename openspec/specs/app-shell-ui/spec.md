@@ -51,6 +51,7 @@ La cápsula MUST mostrar estado (grabando/procesando) y los parciales en Live; l
 - GIVEN dictado en curso
 - WHEN hay parciales
 - THEN la cápsula muestra el estado grabando y el texto parcial
+- AND si el texto no cabe, se ven las últimas palabras y se recortan las primeras
 
 ### Requirement: Vocabulario (pantalla)
 
