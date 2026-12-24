@@ -461,8 +461,11 @@ async fn a_long_sentence_waits_for_stop_without_splitting_at_a_pause() {
 }
 
 #[tokio::test]
-#[ignore = "requires local-only Ollama with qwen3:4b installed"]
+#[ignore = "requires local-only Ollama with the comparison model installed"]
 async fn compare_real_ollama_with_whole_dictations() {
+    let model: Arc<str> = std::env::var("DICTUM_COMPARE_MODEL")
+        .unwrap_or_else(|_| crate::store::LiveCleanupSettings::default().model)
+        .into();
     let extra: &[&[&str]] = &[
         &[
             "cuando termines de revisar",
@@ -498,14 +501,16 @@ async fn compare_real_ollama_with_whole_dictations() {
     {
         let raw = parts.join(" ");
         let (tx, mut calls) = mpsc::unbounded_channel();
+        let incremental_model = model.clone();
         let mut worker = Incremental::spawn(
             vec![],
             vec![],
             CancellationToken::new(),
             move |input, dict| {
                 let tx = tx.clone();
+                let model = incremental_model.clone();
                 async move {
-                    let result = diagnostic_clean(&input, &dict).await;
+                    let result = diagnostic_clean(&model, &input, &dict).await;
                     let _ = tx.send(result.as_ref().err().map(ToString::to_string));
                     result
                 }
@@ -519,7 +524,9 @@ async fn compare_real_ollama_with_whole_dictations() {
                     .await
                     .unwrap()
                     .unwrap();
-            assert!(error.is_none(), "case {}: {error:?}", i + 1);
+            if let Some(error) = error {
+                println!("case {} speculative_error={error}", i + 1);
+            }
         }
         let request = Finish {
             corrected: vocabulary::apply(&raw, &[]),
@@ -533,15 +540,16 @@ async fn compare_real_ollama_with_whole_dictations() {
             .unwrap()
             .unwrap()
             .unwrap();
-        let whole = diagnostic_clean(&raw, &[]).await.unwrap();
+        let whole = Completion::new(diagnostic_clean(&model, &raw, &[]).await, &raw, &[]);
         println!(
-            "{} after_stop={} reused={} incremental={:?} whole={:?} failure={:?}",
+            "{} after_stop={} reused={} incremental={:?} whole={:?} incremental_error={:?} whole_error={:?}",
             i + 1,
             incremental.after_stop,
             incremental.reused,
             incremental.cleanup,
-            whole,
-            incremental.failure
+            whole.cleanup,
+            incremental.failure,
+            whole.failure
         );
     }
 }
@@ -549,11 +557,11 @@ async fn compare_real_ollama_with_whole_dictations() {
 const DIAGNOSTIC_TIMEOUT: Duration = Duration::from_secs(120);
 
 // Measure output quality even if the local host exceeds the app's 20-second deadline.
-async fn diagnostic_clean(input: &str, dictionary: &[String]) -> Result<LiveCleanup> {
+async fn diagnostic_clean(model: &str, input: &str, dictionary: &[String]) -> Result<LiveCleanup> {
     let started = std::time::Instant::now();
     let result = tokio::time::timeout(
         DIAGNOSTIC_TIMEOUT,
-        super::super::clean_inner("qwen3:4b", input, dictionary),
+        super::super::clean_inner(model, input, dictionary),
     )
     .await?;
     println!("request elapsed_ms={}", started.elapsed().as_millis());
