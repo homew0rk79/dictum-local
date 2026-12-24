@@ -18,6 +18,12 @@
 .vocab-dialog { width: min(420px, calc(100% - 24px)); color-scheme: inherit; }
 .vocab-dialog::backdrop { background: #19132980; }
 .vocab-dialog form { display: grid; gap: 8px; }
+.vocab-context-option { display: grid; gap: 4px; }
+.vocab-context-option label { display: flex; align-items: center; gap: 8px; }
+.vocab-context-option input { accent-color: var(--accent); }
+.vocab-meaning .input { border-color: var(--accent); }
+.vocab-context-badge { display: inline-block; margin-inline-start: 6px; padding: 2px 6px; border-radius: 8px; background: var(--soft); color: var(--accent); font-size: .75em; }
+.vocab-result > small { display: block; margin-top: 4px; }
 .vocab-dialog footer { justify-content: end; margin-top: 6px; }
 .prisma-vocab [role="alert"] { color: var(--danger); }
 .vocab-preview { display: grid; gap: 10px; justify-items: start; }

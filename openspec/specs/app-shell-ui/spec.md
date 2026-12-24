@@ -66,6 +66,13 @@ La pantalla MUST listar entradas, permitir crear/editar/eliminar/habilitar, most
 - WHEN guarda
 - THEN el diálogo muestra el error y permanece abierto
 
+#### Scenario: Editar y probar una entrada contextual
+- GIVEN el usuario activa «Decidir por contexto» al editar un término
+- THEN el diálogo destaca el campo «Significado» con un ejemplo y explica que requiere pulido y qué sucede si falla
+- AND la lista marca el término como contextual
+- WHEN «Probar» detecta una variante contextual habilitada tras aplicar los reemplazos fijos
+- THEN muestra que la corrección depende del contexto
+
 ### Requirement: Ajustes
 
 Ajustes MUST cubrir micrófono, hotkey y modo, inserción, pulido, idioma y tema, sin opciones de nube.

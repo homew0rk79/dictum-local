@@ -2,19 +2,24 @@
 
 ## Purpose
 
-Vocabulario del usuario: entradas con término canónico, variantes "suena como", nota y estado habilitado. Corrige el texto de forma determinista con un único motor Rust (`vocabulary::apply`) compartido por el pipeline de dictado y por "probar".
+El vocabulario del usuario admite reemplazos fijos y reemplazos que dependen del contexto. El dictado y «Probar» comparten el motor Rust de reemplazos fijos (`vocabulary::apply`).
 
 ## Requirements
 
 ### Requirement: Modelo de entrada y migración de esquema
 
-El sistema MUST almacenar por entrada: término canónico, variantes, nota y `enabled`. La migración (`PRAGMA user_version` 0→1, en una transacción) MUST conservar id, term, created_at y source de las filas existentes, añadir `enabled` (por defecto 1) y `note` (por defecto vacío) y crear `vocabulary_variant` con borrado en cascada. La migración MUST ser idempotente.
+El sistema MUST almacenar por entrada el término canónico, las variantes, la nota, `enabled` y `contextual`. Las migraciones MUST ser transaccionales e idempotentes. La migración 0→1 añade `enabled` (por defecto 1) y `note` (por defecto vacío) y crea `vocabulary_variant` con borrado en cascada. La migración 1→2 MUST conservar todas las filas, incluidas sus variantes, y añadir `contextual` (por defecto 0).
 
 #### Scenario: Migrar base existente
 - GIVEN una base con `user_version` 0 y 3 términos
 - WHEN la app abre el almacén
 - THEN los 3 términos siguen con su id, `enabled`=1 y `note`=""
-- AND `user_version` es 1 y reabrir no cambia nada
+- AND `user_version` es 2 y reabrir no cambia nada
+
+#### Scenario: Migrar vocabulario con variantes
+- GIVEN una base versión 1 con un término deshabilitado, una nota y variantes
+- WHEN la app abre y vuelve a abrir el almacén
+- THEN la versión es 2 y se conservan los datos con `contextual` desactivado
 
 #### Scenario: Borrado en cascada
 - GIVEN una entrada con 2 variantes
@@ -42,7 +47,7 @@ Rust MUST ser el validador. Se MUST rechazar un término vacío o duplicado, una
 
 ### Requirement: Reemplazo determinista
 
-`vocabulary::apply(text, entries)` MUST devolver el texto corregido y la lista de correcciones aplicadas. MUST ignorar mayúsculas y acentos al comparar, respetar límites de palabra, preferir la variante más larga y hacer una sola pasada. Solo las entradas habilitadas MUST aplicarse. El resultado MUST ser el término canónico tal como se escribió. La misma entrada y el mismo vocabulario MUST producir el mismo resultado.
+`vocabulary::apply(text, entries)` MUST devolver el texto corregido y la lista de correcciones aplicadas. MUST ignorar mayúsculas y acentos al comparar, respetar límites de palabra, preferir la variante más larga y hacer una sola pasada. Solo MUST aplicarse las entradas fijas habilitadas. El resultado MUST ser el término canónico tal como se escribió. La misma entrada y el mismo vocabulario MUST producir el mismo resultado.
 
 #### Scenario: Reemplazo básico
 - GIVEN "Claude Code" con variante "cloud code"
@@ -64,6 +69,12 @@ Rust MUST ser el validador. Se MUST rechazar un término vacío o duplicado, una
 - WHEN se aplica a "cloud code"
 - THEN el resultado es "Claude Code" con 1 corrección
 
+#### Scenario: Una variante contextual comparte palabras con una fija
+- GIVEN «Claude» contextual con «cloud» y «Claude Code» fijo con «cloud code»
+- WHEN se aplica el motor a «abre cloud code en la cloud de Amazon»
+- THEN devuelve «abre Claude Code en la cloud de Amazon»
+- AND las variantes contextuales siguen sujetas a las mismas reglas de colisión
+
 #### Scenario: Entrada deshabilitada
 - GIVEN "Claude Code" con "cloud code" y `enabled`=false
 - WHEN se aplica a "cloud code"
@@ -81,7 +92,7 @@ Rust MUST ser el validador. Se MUST rechazar un término vacío o duplicado, una
 
 ### Requirement: Probar usa el mismo motor
 
-El comando `test_vocabulary(text)` MUST invocar `vocabulary::apply` con las entradas guardadas y MUST devolver exactamente lo que el pipeline produciría para ese texto crudo; no se reimplementa en TypeScript.
+El comando `test_vocabulary(text)` MUST invocar `vocabulary::apply` con las entradas guardadas y devolver el mismo resultado fijo que el pipeline. MUST indicar si queda alguna variante contextual habilitada para evaluar durante el pulido. La detección MUST hacerse en Rust.
 
 #### Scenario: Paridad probar/pipeline
 - GIVEN entradas guardadas y el texto crudo "cloud code"

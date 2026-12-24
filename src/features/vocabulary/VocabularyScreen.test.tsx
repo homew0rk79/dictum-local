@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { I18nProvider } from "../../shared/i18n/I18nProvider";
 import { VocabularyScreen } from "./VocabularyScreen";
 
-const entry = { id: 3, term: "Claude Code", variants: ["cloud code"], note: "Editor", enabled: true };
+const entry = { id: 3, term: "Claude Code", variants: ["cloud code"], note: "Editor", enabled: true, contextual: false };
 
 function setup(language = "es") {
   const invoke = vi.fn().mockResolvedValueOnce([entry]);
@@ -65,11 +65,34 @@ it.each([
   expect(field(variants)).toHaveValue("cloud code");
 
   fill(variants, "taury\ntouri");
-  const draft = { term: "Tauri", variants: ["taury", "touri"], note: "", enabled: true };
+  const draft = { term: "Tauri", variants: ["taury", "touri"], note: "", enabled: true, contextual: false };
   invoke.mockResolvedValueOnce({ id: 4, ...draft });
   fireEvent.click(button(save));
   expect(await screen.findByText("Tauri")).toBeVisible();
   expect(invoke).toHaveBeenLastCalledWith("save_vocab_entry", { draft }, undefined);
+});
+
+it("saves the contextual toggle, highlights the meaning, and explains a contextual match in Test", async () => {
+  const invoke = setup("en");
+  await screen.findByText("cloud code");
+  fireEvent.click(button("Edit Claude Code"));
+  const toggle = screen.getByRole("switch", { name: "Decide from context" });
+  expect(toggle).not.toBeChecked();
+  expect(toggle).toHaveAccessibleDescription(/polish.*note/i);
+  fireEvent.click(toggle);
+  expect(toggle).toBeChecked();
+  expect(screen.getByPlaceholderText("Meaning, e.g. “AI assistant”")).toHaveValue("Editor");
+  const saved = { ...entry, contextual: true };
+  invoke.mockResolvedValueOnce(saved);
+  fireEvent.click(button("Save term"));
+  expect(await screen.findByText("Contextual")).toBeVisible();
+  expect(invoke).toHaveBeenLastCalledWith("save_vocab_entry", { draft: saved }, undefined);
+
+  fill("Raw text", "cloud code");
+  invoke.mockResolvedValueOnce({ text: "cloud code", applied: [], contextualMatch: true });
+  fireEvent.click(button("Test"));
+  expect(await screen.findByText(/depends on context/i)).toBeVisible();
+  expect(screen.getByRole("status")).not.toHaveTextContent("No corrections were applied.");
 });
 
 it("shows the backend preview and clears applied corrections for a new phrase", async () => {

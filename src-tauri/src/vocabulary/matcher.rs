@@ -13,8 +13,19 @@ pub(super) fn key(text: &str) -> String {
 }
 
 pub fn apply(text: &str, entries: &[Entry]) -> Outcome {
+    apply_mode(text, entries, false)
+}
+
+pub(super) fn has_contextual_match(text: &str, entries: &[Entry]) -> bool {
+    !apply_mode(text, entries, true).applied.is_empty()
+}
+
+fn apply_mode(text: &str, entries: &[Entry], contextual: bool) -> Outcome {
     let mut variants = Vec::new();
-    for entry in entries.iter().filter(|entry| entry.enabled) {
+    for entry in entries
+        .iter()
+        .filter(|entry| entry.enabled && entry.contextual == contextual)
+    {
         for variant in &entry.variants {
             let norm = key(variant);
             if !norm.is_empty() {
@@ -75,6 +86,31 @@ pub fn apply(text: &str, entries: &[Entry]) -> Outcome {
 mod tests {
     use super::apply;
     use crate::vocabulary::Entry;
+
+    #[test]
+    fn contextual_variants_never_shadow_fixed_matches() {
+        let entries = [
+            ("Claude", "cloud", true, true),
+            ("Claude Code", "cloud code", true, false),
+            ("Cloud Computing", "cloud code remoto", true, true),
+            ("Tauri", "taury", false, true),
+            ("Ollama", "o llama", true, true),
+        ]
+        .map(|(term, variant, enabled, contextual)| Entry {
+            term: term.into(),
+            variants: vec![variant.into()],
+            enabled,
+            contextual,
+            ..Entry::default()
+        });
+        let raw = "cloud code remoto y la CLOUD de Amazon, taury";
+        let fixed = apply(raw, &entries);
+        assert_eq!(fixed.text, "Claude Code remoto y la CLOUD de Amazon, taury");
+        assert_eq!(fixed.applied.len(), 1);
+        assert!(super::has_contextual_match(&fixed.text, &entries));
+        assert!(!super::has_contextual_match("cloudflare y taury", &entries));
+        assert!(!super::has_contextual_match("o. llama", &entries));
+    }
 
     #[test]
     fn matches_whole_tokens_longest_first_in_one_pass() {

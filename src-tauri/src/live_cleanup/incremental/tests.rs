@@ -50,9 +50,10 @@ fn recorded(
         entries,
         dictionary,
         CancellationToken::new(),
-        move |raw, dict| {
+        move |raw, dict, contextual| {
             tx.send(raw.clone()).unwrap();
-            let result = reply(&raw).map(|output| polish_live_cleanup(&raw, &output, &dict));
+            let result =
+                reply(&raw).map(|output| polish_live_cleanup(&raw, &output, &dict, &contextual));
             async move { result }
         },
     );
@@ -81,7 +82,13 @@ async fn commit(
 
 async fn finish(worker: Incremental, raw: &str) -> Completion {
     worker
-        .finish(raw, &vocabulary::apply(raw, &[]), vec![], TIMEOUT)
+        .finish(
+            raw,
+            &vocabulary::apply(raw, &[]),
+            vec![],
+            vocabulary::Contextual::default(),
+            TIMEOUT,
+        )
         .await
         .unwrap()
 }
@@ -96,7 +103,12 @@ async fn pauses_keep_the_sentence_open_until_the_exact_input_is_reused() {
             commit(&mut worker, &mut calls, part, &prefix.join(" ")).await;
         }
         let raw = parts.join(" ");
-        let whole = polish_live_cleanup(&raw, &contextual(&raw), &[]);
+        let whole = polish_live_cleanup(
+            &raw,
+            &contextual(&raw),
+            &[],
+            &vocabulary::Contextual::default(),
+        );
         if whole.reason.is_some() {
             // The validator rejects the ASR repair from “ándame” to “me digas”
             // even with the complete sentence. Both paths must preserve the raw text.
@@ -136,6 +148,55 @@ async fn settles_sentences_and_only_sends_the_open_span_and_tail_at_stop() {
         "Hola equipo. Ya terminé la revisión de hoy."
     );
     assert_eq!((result.reused, result.after_stop), (1, 1));
+}
+
+#[tokio::test]
+async fn contextual_expansion_is_reused_only_with_the_same_vocabulary() {
+    for changed in [false, true] {
+        let mut entries = vec![vocabulary::Entry {
+            term: "Visual Studio Code".into(),
+            variants: vec!["vscode".into()],
+            note: "editor".into(),
+            enabled: true,
+            contextual: true,
+            ..vocabulary::Entry::default()
+        }];
+        let raw = "tengo vscode. ya instalé todo";
+        let (mut worker, mut calls) = recorded(std::mem::take(&mut entries), |raw| {
+            Ok(raw.replace("vscode", "Visual Studio Code") + ".")
+        });
+        commit(&mut worker, &mut calls, raw, raw).await;
+        let entries = [vocabulary::Entry {
+            term: "Visual Studio Code".into(),
+            variants: vec!["vscode".into()],
+            note: if changed {
+                "editor de Microsoft"
+            } else {
+                "editor"
+            }
+            .into(),
+            enabled: true,
+            contextual: true,
+            ..vocabulary::Entry::default()
+        }];
+        let result = worker
+            .finish(
+                raw,
+                &vocabulary::apply(raw, &entries),
+                vec!["Visual Studio Code".into()],
+                vocabulary::Contextual::from_entries(&entries),
+                TIMEOUT,
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            result.cleanup.text,
+            "Tengo Visual Studio Code. Ya instalé todo."
+        );
+        assert_eq!(result.after_stop, usize::from(changed));
+        assert_eq!(result.reused, usize::from(!changed));
+        assert_eq!(calls.try_recv().ok().as_deref(), changed.then_some(raw));
+    }
 }
 
 #[tokio::test]
@@ -204,7 +265,13 @@ async fn applies_vocabulary_and_preserves_prosody_across_pauses() {
     let raw = "hola equipo. ¿puedes abrir cloud code ahora?";
     let corrected = vocabulary::apply(raw, &[entry("cloud code")]);
     let result = worker
-        .finish(raw, &corrected, vec!["Claude Code".into()], TIMEOUT)
+        .finish(
+            raw,
+            &corrected,
+            vec!["Claude Code".into()],
+            vocabulary::Contextual::default(),
+            TIMEOUT,
+        )
         .await
         .unwrap();
     assert_eq!(
@@ -227,7 +294,13 @@ async fn rechecks_vocabulary_at_stop_even_for_settled_sentences() {
     let raw = "abre clod. muchas gracias";
     let corrected = vocabulary::apply(raw, &[entry("cloud code")]);
     let result = worker
-        .finish(raw, &corrected, vec!["Claude Code".into()], TIMEOUT)
+        .finish(
+            raw,
+            &corrected,
+            vec!["Claude Code".into()],
+            vocabulary::Contextual::default(),
+            TIMEOUT,
+        )
         .await
         .unwrap();
     assert_eq!(calls.try_recv().unwrap(), raw);
@@ -307,14 +380,19 @@ async fn coalesces_all_commits_queued_during_a_request() {
         vec![],
         vec![],
         CancellationToken::new(),
-        move |raw, dict| {
+        move |raw, dict, contextual| {
             tx.send(raw.clone()).unwrap();
             let wait = wait.take();
             async move {
                 if let Some(wait) = wait {
                     wait.await.unwrap();
                 }
-                Ok(polish_live_cleanup(&raw, &contextual(&raw), &dict))
+                Ok(polish_live_cleanup(
+                    &raw,
+                    &self::contextual(&raw),
+                    &dict,
+                    &contextual,
+                ))
             }
         },
     );
@@ -359,7 +437,7 @@ async fn an_ambiguous_sentence_boundary_keeps_the_span_open() {
 fn stalled(token: CancellationToken) -> (Incremental, oneshot::Receiver<oneshot::Receiver<()>>) {
     let (tx, started) = oneshot::channel();
     let mut tx = Some(tx);
-    let mut worker = Incremental::spawn(vec![], vec![], token, move |_, _| {
+    let mut worker = Incremental::spawn(vec![], vec![], token, move |_, _, _| {
         let tx = tx.take().unwrap();
         async move {
             let (in_flight, dropped) = oneshot::channel::<()>();
@@ -385,6 +463,7 @@ async fn cancelling_drops_the_running_request() {
             "dictado anterior",
             &vocabulary::apply("dictado anterior", &[]),
             vec![],
+            vocabulary::Contextual::default(),
             TIMEOUT
         )
         .await
@@ -417,6 +496,7 @@ async fn the_stop_budget_aborts_in_flight_work_and_falls_back() {
             raw,
             &vocabulary::apply(raw, &[]),
             vec![],
+            vocabulary::Contextual::default(),
             Duration::from_millis(5),
         )
         .await
@@ -440,7 +520,13 @@ async fn a_new_vocabulary_match_can_reopen_a_model_inferred_boundary() {
     let raw = "ya abrí cloud code para hoy";
     let corrected = vocabulary::apply(raw, &[entry("cloud code para hoy")]);
     let result = worker
-        .finish(raw, &corrected, vec!["Claude Code".into()], TIMEOUT)
+        .finish(
+            raw,
+            &corrected,
+            vec!["Claude Code".into()],
+            vocabulary::Contextual::default(),
+            TIMEOUT,
+        )
         .await
         .unwrap();
     assert_eq!(calls.try_recv().unwrap(), "ya abrí Claude Code");
@@ -506,7 +592,7 @@ async fn compare_real_ollama_with_whole_dictations() {
             vec![],
             vec![],
             CancellationToken::new(),
-            move |input, dict| {
+            move |input, dict, _| {
                 let tx = tx.clone();
                 let model = incremental_model.clone();
                 async move {
@@ -532,6 +618,7 @@ async fn compare_real_ollama_with_whole_dictations() {
             corrected: vocabulary::apply(&raw, &[]),
             raw: raw.clone(),
             dictionary: Arc::from([]),
+            contextual: Arc::default(),
             had_commits: true,
         };
         assert!(worker.finish.take().unwrap().send(request).is_ok());
@@ -561,7 +648,7 @@ async fn diagnostic_clean(model: &str, input: &str, dictionary: &[String]) -> Re
     let started = std::time::Instant::now();
     let result = tokio::time::timeout(
         DIAGNOSTIC_TIMEOUT,
-        super::super::clean_inner(model, input, dictionary),
+        super::super::clean_inner(model, input, dictionary, &vocabulary::Contextual::default()),
     )
     .await?;
     println!("request elapsed_ms={}", started.elapsed().as_millis());

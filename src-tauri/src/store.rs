@@ -179,7 +179,12 @@ impl Store {
                  );
                  CREATE INDEX idx_vocabulary_variant_term ON vocabulary_variant(term_id);",
             )?;
-            transaction.pragma_update(None, "user_version", 1)?;
+        }
+        if version < 2 {
+            transaction.execute_batch(
+                "ALTER TABLE dictionary ADD COLUMN contextual INTEGER NOT NULL DEFAULT 0 CHECK(contextual IN (0,1));",
+            )?;
+            transaction.pragma_update(None, "user_version", 2)?;
         }
         transaction.commit()?;
         Ok(())
@@ -360,7 +365,7 @@ mod tests {
             let version: i64 = connection
                 .pragma_query_value(None, "user_version", |r| r.get(0))
                 .unwrap();
-            assert_eq!(version, 1);
+            assert_eq!(version, 2);
             assert_eq!(store.dictionary().unwrap().len(), 3);
             for (id, term, created_at, source) in [
                 (2_i64, "Tauri", 42_i64, "manual"),
@@ -368,7 +373,7 @@ mod tests {
                 (9, "Whisper", 44, "manual"),
             ] {
                 let preserved: bool = connection.query_row(
-                    "SELECT term = ?2 AND created_at = ?3 AND source = ?4 AND enabled = 1 AND note = ''
+                    "SELECT term = ?2 AND created_at = ?3 AND source = ?4 AND enabled = 1 AND note = '' AND contextual = 0
                      FROM dictionary WHERE id = ?1",
                     params![id, term, created_at, source],
                     |r| r.get(0),
@@ -399,6 +404,42 @@ mod tests {
             .unwrap();
         assert_eq!(remaining, 0);
         drop(connection);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn migrates_v1_with_variants_and_reopens() {
+        let directory = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        fs::create_dir_all(&directory).unwrap();
+        Connection::open(directory.join("dictum.sqlite3"))
+            .unwrap()
+            .execute_batch(
+                "PRAGMA user_version = 1;
+                 CREATE TABLE dictionary (id INTEGER PRIMARY KEY, term TEXT NOT NULL,
+                    created_at INTEGER NOT NULL, source TEXT NOT NULL, enabled INTEGER NOT NULL, note TEXT NOT NULL);
+                 CREATE TABLE vocabulary_variant (id INTEGER PRIMARY KEY, term_id INTEGER NOT NULL
+                    REFERENCES dictionary(id) ON DELETE CASCADE, variant TEXT NOT NULL, norm TEXT NOT NULL UNIQUE);
+                 INSERT INTO dictionary VALUES (7, 'Claude', 42, 'import', 0, 'asistente');
+                 INSERT INTO vocabulary_variant VALUES (12, 7, 'Clóud', 'cloud');",
+            )
+            .unwrap();
+        for _ in 0..2 {
+            let store = Store::in_directory(&directory).unwrap();
+            let entry = crate::vocabulary::repo::list(&store)
+                .unwrap()
+                .pop()
+                .unwrap();
+            assert_eq!(
+                (entry.id, entry.created_at, entry.source.as_str()),
+                (7, 42, "import")
+            );
+            assert_eq!(
+                (entry.term.as_str(), entry.note.as_str()),
+                ("Claude", "asistente")
+            );
+            assert!(!entry.enabled && !entry.contextual);
+            assert_eq!(entry.variants, ["Clóud"]);
+        }
         fs::remove_dir_all(directory).unwrap();
     }
 

@@ -6,10 +6,15 @@ export interface Draft {
   variants: string[];
   note: string;
   enabled: boolean;
+  contextual: boolean;
 }
 
 export interface Entry extends Draft { id: number }
-export interface Outcome { text: string; applied: { from: string; to: string; start: number; end: number }[] }
+export interface Outcome {
+  text: string;
+  applied: { from: string; to: string; start: number; end: number }[];
+  contextualMatch: boolean;
+}
 
 function desktopOnly(): never {
   throw { code: "DesktopOnly" };
