@@ -77,14 +77,14 @@ export default function OverlayApp() {
           </div>
           {listening ? <RecordingTime label={t("overlay.elapsed")} /> : null}
         </div>
-        <div className="signal-audio">
+        <div className={`signal-audio${listening && state.text ? " has-partial" : ""}`}>
           {listening ? <><div className="voice-meter" aria-hidden="true">
             {state.levels.map((level, index) => {
               const strength = Math.min(1, Math.sqrt(Math.max(0, level - 0.004) * 12));
               return <i key={index} style={{ height: 4 + strength * 30 }} />;
             })}
           </div>
-          {state.text && <p className="signal-partial" dir="auto">{state.text}</p>}
+          {state.text && <div className="signal-partial"><p dir="auto">{state.text}</p></div>}
           {state.statusCode === "liveFallback" ? <div className="signal-cancel" title={state.message ?? undefined}>
             {t("overlay.liveFallback")}
           </div> : !state.text && <div className="signal-cancel">{t("overlay.cancel")}</div>}</>

@@ -62,6 +62,12 @@ El prompt MUST incluir en orden estable todos los pares contextuales habilitados
 
 Con Live y el pegado pulido al final activos, el sistema MUST pulir en segundo plano el tramo abierto junto con los nuevos segmentos confirmados por Nemotron. La cápsula MUST seguir mostrando el texto crudo. La última oración MUST seguir abierta hasta recibir más contexto o detener el dictado, aunque el modelo ya le haya puesto punto. El sistema MUST consolidar el resto de las oraciones validadas solo si puede ubicar todos sus límites sin ambigüedad en el texto original. Al detener la grabación MUST aplicar el vocabulario al texto final completo y revalidar las coincidencias del texto corregido y el diccionario antes de reutilizar resultados.
 
+#### Scenario: Borrador en el cuadro de texto
+- GIVEN Live, pulido y «Escribir el borrador mientras hablo» activos
+- WHEN llegan parciales y el control original conserva el foco
+- THEN se escriben en el cursor y al terminar se reemplazan por el texto pulido solo si se verifica que el borrador sigue intacto
+- AND si no se puede verificar, el borrador se conserva y el texto final se copia al portapapeles
+
 #### Scenario: Pausa y continuación del dictado
 - GIVEN Nemotron confirma un segmento en mitad de una oración
 - WHEN Ollama devuelve un punto al final del tramo o se acumulan más segmentos mientras responde

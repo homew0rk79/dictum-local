@@ -6,5 +6,11 @@
 .overlay-page .listening .signal-dot { background: #ff9cae; }
 .overlay-page .signal-label svg { color: #d0a8fa; }
 .overlay-page .has-problem .signal-label svg { color: #ff9cae; }
-.signal-partial { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+/* Bottom-aligned so long drafts keep the newest words visible and clip the oldest ones. */
+.signal-partial { display: flex; flex-direction: column; justify-content: flex-end; max-height: 48px; overflow: hidden; }
+.signal-partial:not(:last-child) { max-height: 16px; }
+.signal-partial p { flex: none; margin: 0; font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
+/* The HUD window has a fixed height: a shorter meter makes room for three lines of text. */
+.has-partial .voice-meter { height: 16px; }
+.has-partial .voice-meter i { max-height: 16px; }
 .signal-detail { display: block; font-weight: normal; }
